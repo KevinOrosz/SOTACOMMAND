@@ -43,8 +43,8 @@ OPEN_STEPS = {
     "copilot": ["Open **VS Code**.", "Choose **File → Open Folder** and pick `{folder}`.",
                 "Open **Copilot Chat** and pick the `orchestrator` agent from the agent menu."],
     "chat": ["Open your chat app and start a new chat (or a new project, if it has projects).",
-             "Open `{folder}` on your computer and find `SOTACOMMAND.prompt.md`. Paste everything in it into the chat's instructions box.",
-             "Paste this whole file (`TEAM.md`) and `profile/owner.md` after it. Then just talk."],
+             "Find `SOTACOMMAND.prompt.md` in `{folder}`. Review the prompt before adding it to the chat instructions.",
+             "Choose which helper names and rules to share. Keep private answers, personal details and local paths out of the chat."],
     "other": ["Open your AI app.", "Open the folder `{folder}` in it (most apps have **File → Open Folder**).",
               "Type in its chat. It reads `AGENTS.md` in that folder to learn your team."],
 }
@@ -65,12 +65,28 @@ def cd_argument(folder: str) -> str:
     if plain:
         return folder
     if folder.startswith("~/"):
-        return '~/"%s"' % folder[2:]
-    return '"%s"' % folder
+        return "~/" + quoted_path(folder[2:])
+    return quoted_path(folder)
+
+
+def quoted_path(path: str) -> str:
+    """Quote a literal argument for a POSIX shell or Windows PowerShell."""
+    if os.name == "nt":
+        if any(c in path for c in '$`"'):
+            return "'" + path.replace("'", "''") + "'"
+        return '"%s"' % path
+    return '"' + "".join("\\" + c if c in '\\$`"' else c for c in path) + '"'
 
 
 def is_git_project(target: str) -> bool:
-    return os.path.exists(os.path.join(target, ".git"))
+    """A worktree can have a .git file and the chosen project can be nested."""
+    current = os.path.abspath(target)
+    while not os.path.exists(os.path.join(current, ".git")):
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+    return True
 
 
 class InterviewError(ValueError):
@@ -216,7 +232,7 @@ def ask_in_terminal(script: Dict[str, Any], read: Callable[[str], str], write: C
             try:
                 if choices and reply:
                     numbers = [int(part) for part in reply.replace(" ", "").split(",") if part]
-                    if any(n < 1 or n > len(choices) for n in numbers):
+                    if not numbers or any(n < 1 or n > len(choices) for n in numbers):
                         raise ValueError
                     picked = [choices[n - 1][0] for n in numbers]
                     value = picked if question["type"] == "multi" else picked[0]  # type: Any
@@ -261,8 +277,8 @@ def render_profile(answers: Dict[str, Any]) -> str:
     return "\n".join([
         "# About the owner",
         "",
-        "Written by the WIZARD interview. Every agent reads this at the start of a session.",
-        "Agents can't edit it: to change it, run the interview again with `--redo`.",
+        "WIZARD recorded these instructions for the team. Read them before starting work.",
+        "Only the owner may change this profile. To revise the answers, run the interview again with `--redo`.",
         "",
         "- **Owner:** %s" % answers["name"],
         "- **Project:** %s" % answers["project"],
@@ -289,10 +305,17 @@ def render_team(script: Dict[str, Any], answers: Dict[str, Any], folder: str = "
     fill = {"project": answers["project"], "audience": answers["audience"]}
     on = [h for h in script["helpers"] if h["id"] in answers["helpers"]]
     off = [h for h in script["helpers"] if h["id"] not in answers["helpers"]]
+    assignments = {}
+    for helper in on:
+        first = answers["focus"].get(helper["id"])
+        assignments[helper["id"]] = ("%s: %s" % (helper["name"][4:], first) if first
+                                     else helper["first_job"].format(**fill))
+    suggestion = next((assignments[key] for key in answers["focus"] if key in assignments),
+                      next(iter(assignments.values()), "Lead: What should we work on first?"))
     lines = [
         "# %s: your AI team" % answers["project"],
         "",
-        "Hi %s. This is your team card. It says who is on your team, what each helper does, and the exact words to use." % answers["name"],
+        "%s, open the project below and try the first assignment." % answers["name"],
         "",
         "## How to open your team",
         "",
@@ -300,12 +323,16 @@ def render_team(script: Dict[str, Any], answers: Dict[str, Any], folder: str = "
     lines += ["%d. %s" % (n, step.format(folder=folder, cd=cd_argument(folder))) for n, step in enumerate(OPEN_STEPS[answers["tool"]], 1)]
     lines += [
         "",
-        "Do this every time you want to work with your team.",
+        "## A first job",
+        "",
+        "> " + suggestion,
+        "",
+        "**Ask me first** · " + answers["approval"],
         "",
         "## How to use your team",
         "",
         "1. Say what you want in plain words. **The Lead** (the role called `orchestrator`) hears you and hands the job to the right helper.",
-        "2. To pick a helper yourself, start with its name, like `Researcher: ...`.",
+        "2. To pick a helper yourself, start with its name from the table below.",
         "3. When you stop for the day, say **`close`**. The team writes a short note so it remembers tomorrow.",
         "",
         "Lost? Type **`WIZARD`**. It checks everything and shows you this card again.",
@@ -317,13 +344,13 @@ def render_team(script: Dict[str, Any], answers: Dict[str, Any], folder: str = "
         "| The Lead | `orchestrator` | Listens to you, picks the right helper, checks the work before you see it | *What should we work on first?* |",
     ]
     for helper in on:
-        first = answers["focus"].get(helper["id"])
-        say = "%s: %s" % (helper["name"][4:], first) if first else helper["first_job"].format(**fill)
+        say = assignments[helper["id"]]
         lines.append("| %s | `%s` | %s | *%s* |" % (
             helper["name"][0].upper() + helper["name"][1:], helper["id"], helper["does"][0].upper() + helper["does"][1:], say.replace("|", "/")))
     lines += ["", "## Helpers that are off", ""]
     if off:
-        lines.append("The Lead won't hand work to these. In Claude Code the tool refuses it; in other tools it is a rule the Lead follows. To turn one on, run the interview again with `--redo`.")
+        lines.append("The Lead must decline any assignment to a disabled helper. In Claude Code the tool refuses it when the engine plugin is active. "
+                     "Other tools rely on their own permissions and instructions. To turn a helper on, repeat the interview with `--redo`.")
         lines.append("")
         lines += ["- %s (`%s`): %s" % (h["name"][0].upper() + h["name"][1:], h["id"], h["does"]) for h in off]
     else:
@@ -342,16 +369,28 @@ def render_team(script: Dict[str, Any], answers: Dict[str, Any], folder: str = "
     lines += ["- **Never:** %s" % item for item in answers["never"]]
     lines += [
         "",
-        "The full version is in `profile/owner.md`. Your helpers read it every session and can't change it.",
+        "The full version is in `profile/owner.md`. Keep this file private and review your AI tool's permissions.",
         "",
         "## Every day",
         "",
         "- **Start:** open your team (the steps at the top). The team reads `memory/HANDOFF.md` (yesterday's note) and tells you where things stand.",
         "- **Work:** ask for things. Approve or correct what comes back.",
         "- **Stop:** say `close`. The team rewrites the note.",
-        "- **Any time:** ask *what did we decide about ...?* The team keeps every day's note and searches them.",
-        "- **Once a week:** say *Run the owner-auditor for this week* to see where your time went.",
-        "- **When the Time-Keeper proposes a skill:** it noticed the same problem coming back. Say *approve skill <name>* to try it. It only counts as proven once the problem stops.",
+    ]
+    if "owner-auditor" in answers["helpers"]:
+        lines.append("- **Once a week:** say *Run the owner-auditor for this week* to see where your time went.")
+    lines += [
+        "",
+        "## Find an earlier decision",
+        "",
+        "The engine plugin archives changed handoffs when sessions start. You can also save a handoff before "
+        "replacing it. From the SOTACOMMAND folder, use the first command to save and the second to search. "
+        "Use your own search words. The results can include private notes.",
+        "",
+        "```sh",
+        "python3 tools/wizard/wizard.py memory --target %s --save" % cd_argument(folder),
+        'python3 tools/wizard/wizard.py memory --target %s --find "first draft"' % cd_argument(folder),
+        "```",
         "",
         "## Long-term memory",
         "",

@@ -5,38 +5,38 @@
 
 :root {
   color-scheme: light dark;
-  --page: #f9f9f7;
-  --surface: #fcfcfb;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --hairline: #e1e0d9;
+  --page: #f6f0e4;
+  --surface: #fffaf1;
+  --ink: #11110f;
+  --ink-2: #625849;
+  --hairline: #d5cbbb;
   --border: rgba(11, 11, 11, 0.12);
-  --link: #1c5cab;
-  --focus: #2a78d6;
-  --code: #f0efec;
-  --accent: #2a78d6;
-  --note: #2a78d6;
+  --link: #a82d18;
+  --focus: #bc341c;
+  --code: #ede4d5;
+  --accent: #bc341c;
+  --note: #bc341c;
   --token-comment: #6b6a65;
   --token-string: #0f6b3f;
-  --token-keyword: #1c5cab;
+  --token-keyword: #a82d18;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --ink: #f0efec;
-    --ink-2: #c3c2b7;
-    --hairline: #2c2c2a;
+    --page: #151512;
+    --surface: #211f1b;
+    --ink: #ede4d5;
+    --ink-2: #c5baab;
+    --hairline: #413a32;
     --border: rgba(255, 255, 255, 0.12);
-    --link: #86b6ef;
-    --focus: #86b6ef;
-    --code: #1f1f1e;
-    --accent: #3987e5;
-    --note: #3987e5;
+    --link: #ff9278;
+    --focus: #ff9278;
+    --code: #2c271f;
+    --accent: #ff8b70;
+    --note: #ff8b70;
     --token-comment: #a3a29b;
     --token-string: #6fcf97;
-    --token-keyword: #86b6ef;
+    --token-keyword: #ff9278;
   }
 }
 
@@ -55,11 +55,11 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--ink);
-  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 17px/1.6 Arial, Helvetica, sans-serif;
 }
 
 .wrap {
-  max-width: 48rem;
+  max-width: 58rem;
   margin: 0 auto;
   padding: 0 1rem;
 }
@@ -101,7 +101,7 @@ a:focus-visible {
 .header-inner {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem 1.5rem;
   padding-top: 0.875rem;
   padding-bottom: 0.875rem;
@@ -146,19 +146,21 @@ a:focus-visible {
 h1,
 h2,
 h3 {
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
 
 h1 {
   margin: 0 0 1rem;
-  font-size: 2.125rem;
+  font-size: clamp(2.25rem, 5.5vw, 3.75rem);
 }
 
 h2 {
   margin: 2.5rem 0 0.75rem;
   padding-top: 0.25rem;
-  font-size: 1.5rem;
+  font-size: 2rem;
 }
 
 h3 {
@@ -260,7 +262,7 @@ td {
   border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 thead th {
@@ -269,6 +271,39 @@ thead th {
   font-size: 0.875rem;
   font-weight: 600;
 }
+
+/* Ink Tide cover and local setup guide. */
+.site-title { display:flex; gap:.8rem; align-items:center; letter-spacing:.06em; font-size:.9rem }
+.site-title img { border-radius:50% }
+.site-nav li { margin:0 }
+.site-nav a[aria-current="page"] { text-decoration-color:var(--accent) }
+.cover img { display:block; width:100%; height:auto; margin-bottom:2rem }
+.content > h1 + p { font:1.3rem/1.5 Georgia, serif; max-width:44rem }
+.content > h2 { border-top:1px solid var(--hairline); padding-top:1.5rem }
+.content { overflow-wrap:anywhere }
+.content pre { white-space:pre; overflow-wrap:normal }
+.content pre code { white-space:inherit }
+button, select {
+  background:var(--surface);
+  color:var(--ink);
+  border:1px solid var(--hairline);
+  font:inherit;
+  border-radius:.3rem;
+  min-height:44px;
+  padding:.45em .85em;
+  cursor:pointer;
+}
+button:hover,select:hover { border-color:var(--accent) }
+button:focus-visible, select:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+.setup { padding:clamp(1rem,3vw,1.6rem); margin:1.5rem 0; background:var(--surface); border-top:3px solid var(--accent) }
+.setup h2 { margin:0 0 .75rem }
+.setup label { display:inline-flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-right:1.2rem }
+.setup pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:1rem 0 }
+.setup [role=status] { display:block; color:var(--ink-2); margin-top:.7rem; font-size:.95rem }
+.setup button { background:var(--ink); color:var(--page) }
+.setup input { accent-color:var(--accent); width:1.2rem; height:1.2rem }
+.copy-code { margin:-.35rem 0 .75rem; font-size:.875rem }
+@media print { .setup, .copy-code { display:none } }
 
 /* Footer */
 
@@ -288,7 +323,7 @@ thead th {
   }
 
   h1 {
-    font-size: 1.75rem;
+    font-size: 2.1rem;
   }
 
   table {

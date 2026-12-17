@@ -4,7 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-Nothing yet.
+- Add an offline `wizard.py demo`, machine-readable `check --json` and handoff search with `memory --save` and `memory --find`. Keep multiple revisions written during one second and match non-ASCII search terms.
+- Show planned changes before install, keep edited team cards and add local privacy exclusions for interview artifacts and review copies. Review tracked files separately.
+- Add Ink Tide cover art, a keyboard-accessible install preview, static artwork for reduced motion, and clearer host permission and history limits.
+- Require shipped checks in CI, add a Python 3.15 test lane and restrict Pages deployment to the public default branch.
 
 ## [0.1.0] - 2026-11-11
 

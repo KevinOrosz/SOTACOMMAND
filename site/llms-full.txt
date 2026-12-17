@@ -1,6 +1,6 @@
 # SOTACOMMAND: full text
 
-> A portable operating system for a team of AI agents: roles, skills, memory and governance as plain files, with each skill's eval results published.
+> Set up six AI roles, review their permissions and search decisions across sessions. Try a local example before installing.
 
 Every page of the docs site in reading order, for agents and tools that read a single file. The page index is [llms.txt](llms.txt).
 
@@ -8,28 +8,30 @@ Every page of the docs site in reading order, for agents and tools that read a s
 
 Source: index.html
 
-# Run your AI agents like a team
+# Decide who does what
 
-This project is a portable operating system for a team of AI agents. Every agent gets a role with hard boundaries. Skills have to prove they help before anyone relies on them. Memory stays small enough to load at the start of every session, and governance checks work before it's called done. Everything is plain files that any harness can read, and nothing in them is tied to one model vendor.
+Use the researcher to compare two rooms, the builder to update the booking form and the writer to draft an invitation. You decide when to book the room and who gets the invitation.
 
-> **Status: pre-release.** The engine plugin, the skills toolchain, these docs and the eval dashboard are built and tested. Open gaps are listed in the repository's `ROADMAP.md`. To start, open the repository in any agent tool and type `WIZARD`.
+[Start with a sample project](quickstart.html) or open the clone in your agent tool and type `WIZARD`. The interview creates a team card, project instructions and a place to record decisions. You can choose the roles you need.
+
+<div id="setup-planner" hidden></div>
 
 ## Four layers in one place
 
-Each of these layers is easy to find on its own. A prompt pack gives you skills without governance. A framework gives you code without an operating doctrine. A memory system gives you recall without a team. This project ships all four, designed to work together:
+The project folder carries your instructions across sessions. Here is where to look when a job needs a different role, a review or a decision from last week.
 
 | Layer | What you get |
 |---|---|
-| **Team** | Role contracts with hard boundaries and handoffs. Each role owns one lane and hands back a defined result. |
+| **Team** | Six role descriptions with handoffs. The host determines which tool restrictions apply. |
 | **Skills** | A library with a status lifecycle: experimental, stable and retired. Every stable skill ships its eval cases and results. |
-| **Memory** | Three tiers with size caps and decay, so the context loaded at the start of a session stays small and current. |
-| **Governance** | Routing, pushback, convergence, an audit of the owner's time, and verify-before-done. |
+| **Memory** | A short handoff, lessons and a searchable history of decisions. |
+| **Governance** | A review process for work, an owner-time audit and checks before closing a task. |
 
 [Concepts](concepts.html) explains each layer with a diagram.
 
 ## Proof, not claims
 
-A skill is called stable only when it measurably beats having no skill at all. Each skill ships eval cases in the standard `claude plugin eval` format. Every case runs three times with the skill and three times without it, which gives two numbers: the with-skill score, from 0 to 1, and Δ, how far that score sits above the no-skill baseline.
+A skill is called stable only when it measurably beats having no skill at all. Each skill ships eval cases in the standard `claude plugin eval` format. A qualifying evaluation runs each case at least three times with the skill and three times without it, which gives two numbers: the with-skill score, from 0 to 1, and Δ, how far that score sits above the no-skill baseline.
 
 - **Stable** means a with-skill score of at least 0.80 and a Δ of at least +0.20, over 3 or more runs.
 - **Experimental** means the skill loads but hasn't proven itself yet.
@@ -77,11 +79,19 @@ git clone https://github.com/KevinOrosz/SOTACOMMAND.git SOTACOMMAND
 cd SOTACOMMAND
 ```
 
-You need Python 3.9 or later and nothing else. Check with `python3 tools/wizard/wizard.py doctor`.
+Use Python 3.9 or later. Run `python3 tools/wizard/wizard.py doctor` for a machine check. To try a disposable team before installing, run the offline demo.
+
+```bash
+python3 tools/wizard/wizard.py demo
+```
+
+It tests the role policy on two sample events and recovers a workshop booking. Look for `wizard: ready (demo project removed)`.
+
+<div id="setup-planner" hidden></div>
 
 ## 2. Install into your project
 
-Pick the line for your agent tool. Add `--dry-run` first to preview; the installer never overwrites a file.
+The examples use an existing `~/my-project` folder. Add `--create` for a new project. Preview your chosen line with `--dry-run` first.
 
 ```bash
 python3 tools/wizard/wizard.py install --target ~/my-project --harness claude    # Claude Code
@@ -98,7 +108,7 @@ For Claude Code, also run the two `claude plugin ...` commands the installer pri
 python3 tools/wizard/wizard.py interview --target ~/my-project
 ```
 
-About ten plain questions. It writes `TEAM.md`, your team card with the exact words to say to each helper, and `profile/owner.md`, the rules every helper reads and none can change.
+About ten plain questions. It writes `TEAM.md`, your team card with the exact words to say to each helper, and `profile/owner.md`, the rules you set. Keep the profile and team card private.
 
 ## 4. Check it
 
@@ -110,9 +120,9 @@ You want `wizard: ready`.
 
 ## 5. Give it a task
 
-Open your project in your agent tool and say a line from your `TEAM.md`, or something like *"Add a dark-mode toggle to the settings page."* The orchestrator routes it to the builder, which works in its own git worktree and hands back the change with its test output. Try *"Run the owner-auditor for this week"* to see where your time went.
+Open your project in your agent tool and say a line from your `TEAM.md`, or something like *"Add a dark-mode toggle to the settings page."* Ask the builder to use a separate worktree and show its test output. Check permissions in your host. Try *"Run the owner-auditor for this week"* to see where your time went.
 
-Using another tool? See [Harnesses](harnesses.html). For memory that lasts months, pair it with [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN).
+Using another tool? See [Harnesses](harnesses.html). For reviewed notes, pair it with [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN).
 
 ---
 
@@ -120,13 +130,13 @@ Source: concepts.html
 
 # Concepts
 
-The OS has four layers: [team](#team), [skills](#skills), [memory](#memory) and [governance](#governance). Each is a set of plain files, and each comes with rules that tools and CI check, so the system doesn't depend on an agent remembering to behave.
+The OS has four layers: [team](#team), [skills](#skills), [memory](#memory) and [governance](#governance). Each layer has files you can inspect. The host determines which limits apply to a running agent.
 
 ## Team
 
-A team is a set of roles, and each role is a contract: what it owns, what it hands back, and a hard boundary it never crosses. Roles are named for the job they do. Display names are optional configuration, so you can rename them without changing any contract.
+A team is a set of roles, and each role is a contract: what it owns, what it hands back, and the limits you set for it. Roles are named for the job they do. Display names are optional configuration, so you can rename them without changing any contract.
 
-Every request goes to the orchestrator first. It routes the work to exactly one owner, and the specialist works inside its own lane and hands back a defined result. The orchestrator then accepts the result or sends it back.
+In the intended workflow a request goes to the orchestrator first. It routes the work to exactly one owner, and the specialist works inside its own lane and hands back a defined result. The orchestrator then accepts the result or sends it back.
 
 ```text
                                     owner
@@ -153,7 +163,7 @@ Every request goes to the orchestrator first. It routes the work to exactly one 
                   orchestrator accepts it or sends it back
 ```
 
-| Role | Owns | Hands back | Hard boundary |
+| Role | Owns | Hands back | Role limit |
 |---|---|---|---|
 | orchestrator | Intake, routing, sequencing, synthesis, acceptance and the final handoff | A route plan, the decisions left to the owner, and a status report | Never does a specialist's work without loading that role first. The owner steers; the orchestrator never opens with directives. |
 | researcher | Research, analysis, specs, and knowledge and file engineering | Evidence, a thesis, a build-ready spec and a self-scored rubric | Doesn't take on builds or content work |
@@ -162,7 +172,7 @@ Every request goes to the orchestrator first. It routes the work to exactly one 
 | sensor | Read-only audience evidence, summarized in one periodic brief | Verbatim audience language and one falsifiable bet | No account access, replies or content creation |
 | repurposer | Turning one approved piece into drafts for each platform, in the priority order set in configuration | Drafts only | Never posts, uploads, schedules or invents material |
 
-**Boundaries are enforced, not requested.** The engine plugin turns each role into a Claude Code agent whose tool list enforces its boundary. The sensor gets read-only tools, the repurposer gets no posting tools, the builder works in an isolated git worktree, and a protected-path hook confines the owner-auditor's writes to memory. Roles also declare a capability tier (low, mid or high) instead of a model, and the agents run on whatever model the session uses. In other harnesses, the same contracts ship as plain markdown.
+**Check the host permissions.** The engine plugin gives each Claude Code agent a tool list and adds hooks. The sensor gets read-only tools, the repurposer gets no posting tools, the builder works in an isolated git worktree, and a protected-path hook confines the owner-auditor's writes to memory. Roles also declare a capability tier (low, mid or high) instead of a model, and the agents run on whatever model the session uses. In other harnesses, the same contracts ship as plain markdown.
 
 ## Skills
 
@@ -214,38 +224,26 @@ Some skills are mandatory gates: they fire in every situation that matches, and 
 
 ## Memory
 
-Memory comes in three tiers, and only the first loads by itself. Tier 1 is capped at about 1.5 KB, so a long-running project starts every session with the same small, current context instead of a pile that keeps growing.
+The engine reads short project notes at startup. Save a handoff before replacing it if you want to search earlier decisions. The Claude Code session hook also archives changed handoffs at session start.
 
 ```text
- +----------------------------------------------------------------+
- | Tier 1: boot memory                      loaded at every start |
- | status report (15 lines max) + standing lessons (12 max)       |
- +----------------------------------------------------------------+
-            |
-            | entries age out or pass their caps
-            v
- +----------------------------------------------------------------+
- | Tier 2: working memory                          read on demand |
- | task board + run ledger                                        |
- +----------------------------------------------------------------+
-            |
-            | the decay report proposes moves; a move leaves a tombstone
-            v
- +----------------------------------------------------------------+
- | Tier 3: archive                             searched on demand |
- | cold storage; nothing is ever deleted                          |
- +----------------------------------------------------------------+
+   memory/HANDOFF.md     memory/lessons.md       TEAM.md + owner profile
+           |                     |                         |
+       save changes              |                         |
+           v                     v                         v
+   .sotacommand/history/  --->  keyword search  <---  current notes
+                                       |
+                                       v
+                           source path and line
 ```
 
-- **Caps are checked by tools.** A verification step reports any tier-1 file that's over its cap, so you see the overflow instead of carrying it.
-- **Decay is report-only by default.** It proposes what to move, and you decide.
-- **Moves leave tombstones.** Nothing is deleted, so you can always trace where an entry went.
-- **Board items age out.** Entries on the task board move on after 30 days unless they're pinned.
-- **One search covers every tier.** A single recall command searches all three.
+- **Startup limits.** The default handoff allows 15 lines and 900 bytes. Lessons allow 14 lines and 600 bytes. Check your own `os.config.json` for overrides.
+- **Retention.** The archive keeps the newest 200 snapshots by default. Set `recall.keep` to a positive integer to change that limit. Older snapshots are removed as new ones arrive.
+- **Search.** Run `python3 tools/wizard/wizard.py memory --target ~/my-project --find "courtyard"` from the clone. Results can include the owner profile. Treat excerpts as private.
 
 ## Governance
 
-Governance is the set of rules that keeps a team of agents honest. Here every rule is backed by a tool, a hook or a check, not by a reminder in a prompt.
+Role contracts describe how to route and review work. The engine can also run a configured verification command. Confirm that the hook is active in your environment before relying on it.
 
 ```text
   session opens              during work                session closes
@@ -289,6 +287,8 @@ The roles, skills and rules are written once, as plain files. Thin adapters give
 | Any chat assistant or wrapper | `SOTACOMMAND.prompt.md`, one file to paste into its instructions | Inlined in that file | v0.1 |
 
 ## Claude Code
+
+These examples use an existing project folder. Add `--create` for a new folder and `--dry-run` to preview the install. Check host permissions before your first task.
 
 ### Install from the marketplace
 
@@ -349,7 +349,7 @@ It copies each skill folder (copies, not symlinks, so it also works on Windows) 
 
 ## GitHub Copilot
 
-Copilot reads custom agent profiles from `.github/agents/` in your repository. The engine generates one profile per role, `.github/agents/<role>.agent.md`, with the role's description and tool list, so the same boundaries apply in Copilot. Install them with `python3 tools/wizard/wizard.py install --target ~/my-project --harness copilot`. Copilot doesn't enforce write scopes or worktrees, so each profile states those limits as rules.
+Copilot reads custom agent profiles from `.github/agents/` in your repository. The engine generates one profile per role, `.github/agents/<role>.agent.md`, with the role's description and tool list, so you can inspect the requested permissions in Copilot. Install them with `python3 tools/wizard/wizard.py install --target ~/my-project --harness copilot`. Copilot doesn't enforce write scopes or worktrees, so each profile states those limits as rules.
 
 ## Cursor
 
@@ -618,9 +618,9 @@ Raw results are never committed. Commit a redacted summary instead:
 
 ## In CI
 
-- **Every pull request** that touches `packs/` or `labs/` runs only the changed plugins, with cheap graders, `--ablation none` and a cost ceiling. One arm halves the cost, and the result catches breakage without claiming a Δ.
-- **Releases and manual runs** run the full suite with `--ablation with-without`, which is what qualifies a skill.
-- Both pin the models from repository variables and pass `--trust-plugin` and `--no-publish`, so a job never waits at a prompt and the report stays with the job.
+Maintainers run `evals.yml` manually from the reviewed default branch. Pull requests and releases do not start paid model evaluations. The workflow runs the full plugin suite with `--ablation with-without`. Set `EVAL_MODEL`, `EVAL_JUDGE_MODEL` and the `EVAL_MAX_COST_FULL` ceiling before dispatch.
+
+Restrict the `plugin-evaluations` environment to the default branch. Keep `EVAL_ANTHROPIC_API_KEY` there. When the credential is absent the job skips model calls. Review the redacted results before publishing a summary.
 
 ## Read the dashboard
 
@@ -634,7 +634,7 @@ Source: faq.html
 
 ## Can someone set this up for me?
 
-Yes. Setup help is available for teams that would rather have it installed and tuned for them. Nothing here depends on it, though: the [quickstart](quickstart.html) and the [harness guide](harnesses.html) cover installing everything yourself.
+Open the clone in a file-aware assistant and type `WIZARD`. Review its plan before it writes to your project. The [quickstart](quickstart.html) and [harness guide](harnesses.html) cover a manual install.
 
 <!-- cta -->
 
@@ -644,7 +644,7 @@ No. Roles declare the capability tier they need (low, mid or high) instead of na
 
 ## Which harnesses does it support?
 
-Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and Hermes Agent, plus any chat assistant or agent wrapper through one flat prompt file. Only Claude Code enforces the role boundaries with tool limits, hooks and worktrees; elsewhere they are rules the model follows. [Harnesses](harnesses.html) has the setup for each.
+Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and Hermes Agent, plus any chat assistant or agent wrapper through one flat prompt file. The Claude Code plugin includes tool limits, hooks and worktrees. Elsewhere, check the host permissions and treat instructions as guidance. [Harnesses](harnesses.html) has the setup for each.
 
 ## What does "stable" mean for a skill?
 
@@ -664,7 +664,7 @@ No. The tools are standard-library Python, and they make no network calls and no
 
 ## Will updates overwrite my settings and notes?
 
-They're designed not to. The engine keeps your instance files, meaning your configuration, your profile and your memory, in your own project, where a plugin update never touches them. The installer (`tools/wizard/wizard.py install`) only ever adds files that don't exist yet, and the tests check that it never overwrites one.
+They're designed not to. The engine keeps your instance files, meaning your configuration, your profile and your memory, in your own project, where a plugin update never touches them. Run `python3 tools/wizard/wizard.py update --target ~/my-project --dry-run` to inspect the plan. Review conflicts before adopting a suggested replacement.
 
 ## What can the owner-auditor see and change?
 

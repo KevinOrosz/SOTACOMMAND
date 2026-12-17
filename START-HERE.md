@@ -1,32 +1,20 @@
+![SOTA Command by Kevin Orosz, with a breaking ink wave](site/assets/img/ink-tide.jpg)
+
 # Start here
 
-This is the one page you need. Part 1 is for people. Part 2 is for AI agents setting SOTACOMMAND up on someone's behalf. Everything else in the repository is reference.
+[Try the demo](#a-first-job) · [Install](#step-3--install-into-your-project) · [Update](#updating) · [Agent instructions](#part-2--for-agents)
 
-**The one-word start:** open this folder in any AI tool and type **`WIZARD`**. You don't need to know anything about AI agents: it interviews you in plain words and builds your team for you.
+Open the downloaded folder in your agent tool and type **`WIZARD`**. The interview covers your project, its audience, who can do what and which decisions stay with you. Choose a separate folder for your team. Open that folder when setup finishes.
 
-**The companion:** [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN) is the long-term memory for this team. It also starts with `WIZARD`. Use either alone, or [connect them](integrations/second-brain/README.md).
+## A first job
 
----
+Run the following command in the repository to try a temporary printmaking workshop project. The researcher is enabled and the builder is disabled. The demo checks both roles and finds a room booking in a previous handoff.
 
-## TL;DR
+```bash
+python3 tools/wizard/wizard.py demo
+```
 
-1. `git clone` this repository.
-2. Open the folder in your agent tool (Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI, Hermes Agent, or any agent that can read files and run commands).
-3. Type `WIZARD`. It asks about ten plain questions: your name, your brand, business or art project, who it's for, what you want help with, how your team should sound, what needs your OK, and which helpers you want.
-4. It builds the team in a folder you choose and hands you `TEAM.md`: your helpers and the exact words to say to each.
-5. Open that folder in your tool and ask for something. The Lead hands it to the right helper.
-
-No tool handy? `python3 tools/wizard/wizard.py install --target ~/my-project`, then `python3 tools/wizard/wizard.py interview --target ~/my-project` asks the same questions in your terminal, and `python3 tools/wizard/wizard.py check --target ~/my-project` confirms it.
-
-## Explain it like I'm 10
-
-You know how a sports team works better when everyone has a position? A goalie doesn't run off to score, and a striker doesn't guard the net. SOTACOMMAND does that for AI helpers.
-
-You get a **coach** (the orchestrator) and five **players**: a **builder** who writes code in its own practice field, a **researcher** who finds facts, a **time-keeper** who tracks how much of your time the team uses, a **listener** who reads what people say but never talks back, and a **writer** who makes drafts but never posts them. The rules aren't just written down: a player who isn't allowed to post simply has no "post" button.
-
-The team keeps a tiny notebook so it remembers yesterday, and new tricks only count once they beat "no trick" in a test. Type `WIZARD` and a helper sets the whole team up for you.
-
----
+After the demo removes the sample, follow the instructions below to set up your own team. You can add [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN) later for a library of [reviewed notes](integrations/second-brain/README.md).
 
 ## Part 1 · For people
 
@@ -34,9 +22,9 @@ The team keeps a tiny notebook so it remembers yesterday, and new tricks only co
 
 - **Python 3.9 or later.** Check with `python3 --version`. Mac: `brew install python` or python.org. Linux: your distro's `python3` package.
 - **git**, to clone and update.
-- **An agent tool.** Any of them. If you use Claude Code you get the strongest version: role limits enforced by the tool itself.
+- **An agent tool** for real jobs. The Claude Code plugin includes role hooks. Other tools may rely on written instructions and the permissions you grant.
 
-Nothing else: no accounts, no API keys, no packages to install.
+The local demo needs no account. Your chosen agent tool may require one.
 
 ### Step 1 · Get it
 
@@ -64,7 +52,7 @@ Your project is any folder you want the team to work in, even an empty one. Pick
 | A chat assistant that can't read files | `python3 tools/wizard/wizard.py install --target ~/my-project --harness flat`, then paste `SOTACOMMAND.prompt.md` into its instructions |
 | Anything else | `python3 tools/wizard/wizard.py install --target ~/my-project --harness generic` |
 
-Add `--create` if the folder doesn't exist yet, and `--dry-run` first to see what it would write. It never overwrites a file that already exists. To take it out again, `python3 tools/wizard/wizard.py uninstall --target ~/my-project` removes what it wrote and keeps every file you changed.
+Add `--create` if the folder doesn't exist yet, and `--dry-run` first to see what it would write. Review the plan before installing, especially when you already have agent instructions. To take it out again, `python3 tools/wizard/wizard.py uninstall --target ~/my-project` removes what it wrote and keeps every file you changed.
 
 ### Step 3b · Do the interview
 
@@ -77,10 +65,12 @@ About ten questions, in plain words. Press Enter to skip an optional one. It wri
 | File | What it is |
 |---|---|
 | `TEAM.md` | Your team card: your helpers, what each does for your project, and the exact words to say |
-| `profile/owner.md` | Who you are, how the team should sound, what needs your OK, what it must never do. Helpers read it every session and can't change it |
+| `profile/owner.md` | Who you are, how the team should sound, what needs your OK, what it must never do. Treat the file as private |
 | `profile/answers.json` | Your raw answers |
 
-Changed your mind? Run it again with `--redo`.
+Review the files before sharing your project. In a new Git repository, run the installer or update again after `git init` so it can set local privacy exclusions. Check `git status` and stage only reviewed paths. Exclusions cannot untrack previously committed files.
+
+To replace your interview answers, run `interview` again with `--redo`.
 
 ### Step 4 · Check it
 
@@ -88,13 +78,13 @@ Changed your mind? Run it again with `--redo`.
 python3 tools/wizard/wizard.py check --target ~/my-project
 ```
 
-You want `wizard: ready`.
+Look for `wizard: ready`. Add `--json` for a machine-readable check.
 
 ### Step 5 · Use it
 
 Open your project in your tool and talk to it normally. Five things to try:
 
-1. *"Add a dark-mode toggle to the settings page."* The builder does it in an isolated git worktree and shows the test output.
+1. *"Add a dark-mode toggle to the settings page."* Request a separate worktree and test results from the builder.
 2. *"Compare three ways to send transactional email and recommend one."* The researcher returns evidence, a counterargument and a spec.
 3. *"Run the owner-auditor for this week."* You get `memory/owner-ledger.md`: where your time went, and the one fix that saves the most.
 4. *"Run convergence on: should we move billing to a new provider?"* Independent opinions, then one honest summary of agreements and disagreements.
@@ -104,21 +94,25 @@ Open your project in your tool and talk to it normally. Five things to try:
 
 | File | What it is | Who changes it |
 |---|---|---|
-| `os.config.json` | Your settings: memory caps, protected paths, the verify command the close gate runs | You, by hand. Agents can't edit it |
+| `os.config.json` | Your settings: memory caps, protected paths, the verify command the close gate runs | You, by hand. Check host permissions. |
 | `memory/HANDOFF.md` | The short status note every session starts from (at most 15 lines) | The orchestrator, at the end of each session |
-| `memory/lessons.md` | Standing rules the team keeps (at most 12) | The orchestrator, when you agree a new rule |
+| `memory/lessons.md` | Standing rules the team keeps (14 lines and 600 bytes by default) | The orchestrator, when you agree a new rule |
 | `AGENTS.md` | Instructions any agent tool reads first | You can edit it freely |
 | `.agents/skills/` | The skills, as plain folders | Reinstall to update |
 | `.github/agents/` | Copilot agent profiles (if you chose Copilot) | Reinstall to update |
 
+### Save a handoff
+
+From the clone, run `python3 tools/wizard/wizard.py memory --target ~/my-project --save` after writing a decision in `memory/HANDOFF.md`. Use `python3 tools/wizard/wizard.py memory --target ~/my-project --find "decision"` to find it by keyword. Results can include personal notes, so keep the output private.
+
 ### Updating
 
 ```bash
-cd SOTACOMMAND && git pull
-python3 tools/wizard/wizard.py install --target ~/my-project
+git pull --ff-only
+python3 tools/wizard/wizard.py update --target ~/my-project --dry-run
 ```
 
-`git pull`, then `python3 tools/wizard/wizard.py update --target ~/my-project` (add `--dry-run` to see the plan first). It replaces files you haven't changed, keeps the ones you have and writes the new version beside each as `<name>.new`, and adds new settings to `os.config.json` after backing it up. Your profile and memory are never touched. Claude Code users also run `claude plugin update sotacommand-engine@sotacommand`.
+Review that plan. Apply it with `python3 tools/wizard/wizard.py update --target ~/my-project`. It replaces files you haven't changed, keeps the ones you have and writes the new version beside each as `<name>.new`, and adds new settings to `os.config.json` after backing it up. Your profile and memory are never touched. Claude Code users also run `claude plugin update sotacommand-engine@sotacommand`.
 
 ### If something goes wrong
 

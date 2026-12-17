@@ -2,15 +2,16 @@
 
 <!-- What changed and why, in two or three sentences. Link the issue if there is one. -->
 
-## Verification (commands and output)
+## Verification (commands and redacted results)
 
 <!--
-Paste each command you ran and its exact output. CI runs the same checks, and a
-claim without output isn't verification. Run the ones that apply:
+Include each command, exit status and relevant test summary. Use synthetic
+examples. Remove private paths, personal details, secrets and team profiles.
+Run the checks that apply.
 
   python3 -m compileall -q tools adapters engine tests
   python3 -m unittest discover -s tests -t .
-  python3 tools/repo/skills/skills.py lint packs labs
+  python3 tools/repo/skills/skills.py lint engine packs labs
   python3 tools/repo/skills/skills.py registry --check
   python3 adapters/generate.py --check
   python3 tools/repo/site/build.py --check
@@ -24,10 +25,12 @@ claim without output isn't verification. Run the ones that apply:
 ## Leak gate output
 
 <!--
-Run the gate over every tracked file outside fixtures/, as CI does,
-and paste the output. Expect no findings.
+Run the CI check after staging your intended changes. It includes fixtures
+unless their exact contents match a reviewed exception. Share only status
+and counts. Report sensitive findings privately through SECURITY.md.
 
-  git ls-files -z -- . ':(exclude)fixtures/' | xargs -0 python3 tools/repo/leakgate/leakgate.py check
+  python3 .github/scripts/check_public_files.py
+  python3 tools/repo/leakgate/leakgate.py bench
 -->
 
 ```text
@@ -37,9 +40,9 @@ and paste the output. Expect no findings.
 ## Eval Δ (if skills changed)
 
 <!--
-For each skill you added or changed: the with-skill score, Δ against no skill,
-runs per arm, and the run date, from the redacted summary. Never paste raw
-results that name models. If no skill changed, write "No skills changed".
+For each changed skill, use a redacted summary or write "Unmeasured" if no
+eval ran. PR checks do not run model evals. Never paste raw results or
+model names. If no skill changed, write "No skills changed".
 -->
 
 | Skill | With-skill score | Δ vs no skill | Runs per arm | Date |

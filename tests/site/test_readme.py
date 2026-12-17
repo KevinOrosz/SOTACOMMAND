@@ -17,7 +17,7 @@ class ReadmeContractTests(unittest.TestCase):
         cls.text = README.read_text(encoding="utf-8")
 
     def test_opens_with_a_one_line_pitch(self):
-        lines = self.text.splitlines()
+        lines = self.text.split("</picture>", 1)[1].strip().splitlines()
         self.assertRegex(lines[0], r"^# \S")
         self.assertEqual(lines[1], "")
         self.assertTrue(lines[2] and not lines[3], "the pitch is one paragraph line")
@@ -62,9 +62,24 @@ class ReadmeContractTests(unittest.TestCase):
         self.assertTrue((REPO / images[0][1]).is_file())
         self.assertLess((REPO / images[0][1]).stat().st_size, 2_000_000, "keep the README light")
         self.assertIn("A real run of the interview", self.text)
-        self.assertLess(self.text.index("wizard-demo.gif"), self.text.index("## TL;DR"))
+        self.assertLess(self.text.index("wizard-demo.gif"), self.text.index("## Your team"))
         self.assertNotIn("shields.io", self.text)
-        self.assertNotIn("<img", self.text)
+        self.assertEqual(self.text.count("<img"), 1)
+
+    def test_local_cover_has_a_static_option_and_a_size_budget(self):
+        cover = self.text.split("</picture>", 1)[0]
+        self.assertIn('media="(prefers-reduced-motion: reduce)"', cover)
+        self.assertIn('srcset="site/assets/img/ink-tide.jpg"', cover)
+        self.assertIn('src="site/assets/img/ink-tide.gif"', cover)
+        self.assertRegex(cover, r'alt="[^"]{45,}"')
+        folder = REPO / "site/assets/img"
+        data = (folder / "ink-tide.gif").read_bytes()
+        self.assertEqual(data[:6], b"GIF89a")
+        self.assertEqual([int.from_bytes(data[i:i+2], "little") for i in (6, 8)], [1500, 500])
+        self.assertLess(len(data), 1_000_000)
+        self.assertLess((folder / "ink-tide.jpg").stat().st_size, 350_000)
+        self.assertNotIn("https:", cover)
+        self.assertIn("tools/wizard/wizard.py demo", self.text)
 
 
 class ProofBlockTests(unittest.TestCase):

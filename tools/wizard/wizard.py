@@ -7,8 +7,10 @@ reads ``WIZARD.md`` runs these commands; a person can run them by hand.
 Usage (from a clone of this repository)::
 
     python3 tools/wizard/wizard.py doctor
+    python3 tools/wizard/wizard.py demo
     python3 tools/wizard/wizard.py install --target PROJECT_DIR [--create] [--harness HARNESS ...] [--include-labs] [--dry-run]
-    python3 tools/wizard/wizard.py check --target PROJECT_DIR
+    python3 tools/wizard/wizard.py check --target PROJECT_DIR [--json]
+    python3 tools/wizard/wizard.py memory --target PROJECT_DIR (--save | --find WORDS)
     python3 tools/wizard/wizard.py update --target PROJECT_DIR [--dry-run]
     python3 tools/wizard/wizard.py uninstall --target PROJECT_DIR [--dry-run]
     python3 tools/wizard/wizard.py questions [--json]
@@ -61,8 +63,8 @@ edited is always kept, and nothing the owner wrote is ever removed.
 
 Exit codes: 0 ok, 1 a check failed or something was skipped or kept, 2 usage error.
 
-Standard library only, Python 3.9+. No network calls, no model calls, and
-nothing is written outside ``PROJECT_DIR``.
+Standard library only, Python 3.9+. No network calls or model calls.
+``demo`` uses a disposable project under the operating system's temp directory.
 
 Windows, macOS and Linux all run it: CI runs its tests on each.
 """
@@ -226,18 +228,29 @@ def _copy_if_absent(source: str, target: str, relative: str, dry_run: bool) -> b
     return True
 
 
-PRIVATE_PATHS = (".sotacommand/", "profile/answers.json", "profile/owner.md", "TEAM.md",
-                 "memory/HANDOFF.md", "memory/lessons.md", "os.config.json.bak*")
+PRIVATE_PATHS = (".sotacommand/", "profile/answers.json", "profile/owner.md", "TEAM.md", "TEAM.md.new*",
+                 "memory/HANDOFF.md", "memory/lessons.md", "memory/owner-ledger.md", "os.config.json.bak*")
+
+
+def _exposed_files(target: str, include_untracked: bool) -> Optional[int]:
+    """Count exposed files, never their contents. None means Git could not check."""
+    if not shutil.which("git"):
+        return None
+    command = ["git", "-c", "core.fsmonitor=false", "ls-files", "--cached", "-z"]
+    if include_untracked:
+        command.extend(["--others", "--exclude-standard"])
+    try:
+        result = subprocess.run(command + ["--", *PRIVATE_PATHS], cwd=target, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.count(b"\0") if result.returncode == 0 else None
 
 
 def _private_git_files(target, dry_run):
     """Persist ignores in a Git project; warn separately about files already in the index."""
-    current = os.path.abspath(target)
-    while not os.path.exists(os.path.join(current, ".git")):
-        parent = os.path.dirname(current)
-        if parent == current:
-            return []
-        current = parent
+    if not interview_mod.is_git_project(target):
+        return []
     ignore = project_files.checked(target, ".gitignore")
     existing = _read(ignore) if os.path.exists(ignore) else ""
     if existing is None:
@@ -247,13 +260,12 @@ def _private_git_files(target, dry_run):
         with project_files.open_regular(target, ".gitignore", "a", encoding="utf-8", newline="\n") as handle:
             handle.write(("\n" if existing and not existing.endswith("\n") else "") +
                          "# Local SOTACOMMAND owner data\n" + "\n".join(missing) + "\n")
-    messages = ["private project paths: " + ("would add Git exclusions" if dry_run else "Git exclusions present")]
-    if shutil.which("git"):
-        result = subprocess.run(["git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--", *PRIVATE_PATHS],
-                                cwd=target, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
-        if result.stdout:
-            messages.append("WARNING: %d private file(s) are already tracked; review the Git index and history." %
-                            len(result.stdout.rstrip(b"\0").split(b"\0")))
+    messages = ["private project paths: " + ("would add Git exclusions" if dry_run and missing else "Git exclusions present")]
+    exposed = _exposed_files(target, include_untracked=False)
+    if exposed is None:
+        messages.append("WARNING: could not inspect the Git index. Review tracked files before sharing.")
+    elif exposed:
+        messages.append("WARNING: %d private file(s) are already tracked. Review the Git index and history." % exposed)
     return messages
 
 
@@ -270,7 +282,7 @@ def _preflight_install(target):
 def _install_project_files(target: str, dry_run: bool, report: List[str], written: List[str]) -> None:
     for relative, source in PROJECT_FILES:
         if _copy_if_absent(source, target, relative, dry_run):
-            report.append("wrote %s" % relative)
+            report.append("%s %s" % ("would write" if dry_run else "wrote", relative))
             written.append(relative)
         else:
             report.append("kept existing %s" % relative)
@@ -291,12 +303,11 @@ def _install_agents_md_and_skills(
     target: str, include_labs: bool, dry_run: bool, report: List[str], written: List[str]
 ) -> List[str]:
     """The harness-neutral install, through the Codex adapter. Returns skipped skills."""
-    if dry_run:
-        report.append("would write AGENTS.md (if absent) and pack skills into .agents/skills/")
-        return []
     codex, _, roles = _osgen()
-    lines, skipped = codex.install(REPO_ROOT, roles, target, include_labs=include_labs)
+    lines, skipped = codex.install(REPO_ROOT, roles, target, include_labs=include_labs, dry_run=dry_run)
     report.extend(lines)
+    if dry_run:
+        return skipped
     if "wrote AGENTS.md" in lines:
         written.append("AGENTS.md")
     for line in lines:
@@ -311,7 +322,7 @@ def _install_copilot(target: str, dry_run: bool, report: List[str], written: Lis
         if not name.endswith(".agent.md"):
             continue
         if _copy_if_absent(os.path.join(COPILOT_AGENTS, name), target, ".github/agents/" + name, dry_run):
-            report.append("wrote .github/agents/%s" % name)
+            report.append("%s .github/agents/%s" % ("would write" if dry_run else "wrote", name))
             written.append(".github/agents/" + name)
         else:
             report.append("kept existing .github/agents/%s" % name)
@@ -321,7 +332,7 @@ def _hermes_notes(target: str) -> List[str]:
     """What a Hermes Agent user still has to do, and what would get in the way."""
     lines = [
         "Hermes Agent: it reads AGENTS.md in this folder on its own. To load the team's skills too, run once:",
-        "  hermes skills trust \"%s\"" % target,
+        "  hermes skills trust %s" % interview_mod.quoted_path(target),
     ]
     if not interview_mod.is_git_project(target):
         lines.append("  Hermes finds project skills from the nearest git project, and this folder isn't one yet: run `git init` in it first.")
@@ -336,13 +347,14 @@ def _hermes_notes(target: str) -> List[str]:
 def _claude_commands() -> List[str]:
     plugin, market = _plugin_names()
     return [
-        "claude plugin marketplace add %s" % REPO_ROOT,
+        "claude plugin marketplace add %s" % interview_mod.cd_argument(REPO_ROOT),
         "claude plugin install %s@%s" % (plugin, market),
     ]
 
 
 def install(
-    target: str, harnesses: Sequence[str], include_labs: bool = False, dry_run: bool = False
+    target: str, harnesses: Sequence[str], include_labs: bool = False, dry_run: bool = False,
+    *, preview_new_folder: Optional[str] = None,
 ) -> Tuple[List[str], List[str]]:
     """Install SOTACOMMAND into ``target``. Returns (report lines, skipped items)."""
     if not os.path.isdir(target):
@@ -353,7 +365,13 @@ def install(
     skipped = []  # type: List[str]
     written = []  # type: List[str]
     _preflight_install(target)
-    report.extend(_private_git_files(target, dry_run))
+    if preview_new_folder is not None:
+        if not dry_run:
+            raise ValueError("an uncreated target is only valid for a dry run")
+        if interview_mod.is_git_project(preview_new_folder):
+            report.append("private project paths: would add Git exclusions")
+    else:
+        report.extend(_private_git_files(target, dry_run))
     _install_project_files(target, dry_run, report, written)
     if any(h in harnesses for h in AGENTS_MD_HARNESSES):
         skipped += _install_agents_md_and_skills(target, include_labs, dry_run, report, written)
@@ -367,8 +385,10 @@ def install(
             written.extend(files)
     if not dry_run:
         write_record(target, written)
+    else:
+        report.append("would write " + RECORD)
     if "hermes" in harnesses:
-        report.extend(_hermes_notes(target))
+        report.extend(_hermes_notes(preview_new_folder or target))
     if "claude" in harnesses:
         report.append("Claude Code: run these two commands, then start a new session in the project:")
         report.extend("  " + command for command in _claude_commands())
@@ -455,7 +475,7 @@ def _managed_files(target: str, files: dict) -> "Dict[str, str]":
     if "TEAM.md" in files and answers_text is not None:
         try:
             script = interview_mod.load_script()
-            answers = interview_mod.normalize(script, {k: v for k, v in json.loads(answers_text).items()})
+            answers = interview_mod.normalize(script, json.loads(answers_text))
             fresh["TEAM.md"] = interview_mod.render_team(script, answers, interview_mod.display_folder(target))
         except (ValueError, KeyError):
             pass  # answers from an older interview that no longer validate: leave the card alone
@@ -466,7 +486,19 @@ def _skill_hashes(record: "Dict[str, str]") -> "Dict[str, str]":
     """The skills installer's per-file hashes, from the wizard's own record."""
     prefix = ".agents/skills/"
     return dict(sorted((rel[len(prefix):], sha) for rel, sha in record.items()
-                       if rel.startswith(prefix) and rel.count("/") >= 3 and not rel.endswith(".new")))
+                       if rel.startswith(prefix) and rel.count("/") >= 3 and not re.search(r"\.new\d*$", rel)))
+
+
+def _review_copy(target: str, relative: str, files: dict) -> str:
+    """Reuse a review file only when it still matches its last recorded contents."""
+    number = 1
+    while True:
+        beside = relative + (".new" if number == 1 else ".new%d" % number)
+        if not os.path.lexists(_native(target, beside)):
+            return beside
+        if beside in files and _sha256(project_files.checked(target, beside)) == files[beside]:
+            return beside
+        number += 1
 
 
 def update(target: str, dry_run: bool = False) -> Tuple[List[str], List[str]]:
@@ -480,7 +512,7 @@ def update(target: str, dry_run: bool = False) -> Tuple[List[str], List[str]]:
     before = installed_version(target)
     report = []  # type: List[str]
     kept = []  # type: List[str]
-    writes = []  # type: List[Tuple[str, str]]
+    writes = []  # type: List[Tuple[str, str, str]]
     record = dict(files)
 
     # The settings file first: if it is broken, stop before anything is written.
@@ -521,42 +553,41 @@ def update(target: str, dry_run: bool = False) -> Tuple[List[str], List[str]]:
             if relative in files:
                 report.append("left alone: %s (you removed it)" % relative)
             elif relative.startswith(".agents/skills/"):
-                writes.append((relative, text))
+                writes.append((relative, text, "x"))
                 record[relative] = new_hash
                 report.append("%s %s (new)" % ("would add" if dry_run else "added", relative))
             continue
         if _text_hash(current) == new_hash:
-            record[relative] = new_hash
+            # Matching bytes alone do not transfer ownership to the installer.
             continue
         if relative in files and _sha256(path) == files[relative]:
-            writes.append((relative, text))
+            writes.append((relative, text, "w"))
             record[relative] = new_hash
             report.append("%s %s" % ("would update" if dry_run else "updated", relative))
         else:
-            beside = relative + ".new"
-            number = 1
-            while os.path.lexists(_native(target, beside)) and beside not in files and _read(_native(target, beside)) != text:
-                number += 1
-                beside = "%s.new%d" % (relative, number)  # a file of the owner's already has that name
-            if _read(_native(target, beside)) != text:
-                writes.append((beside, text))
+            beside = _review_copy(target, relative, files)
+            present = os.path.lexists(_native(target, beside))
+            if not present or files.get(beside) != new_hash:
+                writes.append((beside, text, "w" if present else "x"))
             record[beside] = new_hash
             kept.append(relative)
             report.append("kept your %s (you changed it); the new version is beside it as %s" % (relative, beside))
 
-    for relative, _ in writes:
+    for relative, _, _ in writes:
         project_files.checked(target, relative)
     if config_plan:
         project_files.checked(target, backup)
+    privacy = _private_git_files(target, dry_run)
     if not dry_run:
         if config_plan is not None:
             unchanged = files.get("os.config.json") == _sha256(config_path)
-            _write(target, backup, config_plan[1])
+            with project_files.open_regular(target, backup, "x", encoding="utf-8", newline="\n") as handle:
+                handle.write(config_plan[1])
             _write(target, "os.config.json", config_plan[0])
             if unchanged:
                 record["os.config.json"] = _sha256(config_path)
-        for relative, text in writes:
-            with project_files.open_regular(target, relative, "w", encoding="utf-8", newline="\n") as handle:
+        for relative, text, mode in writes:
+            with project_files.open_regular(target, relative, mode, encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
         state_path = _native(target, TOOL_OWNED[0])
         if os.path.isfile(state_path):
@@ -575,6 +606,7 @@ def update(target: str, dry_run: bool = False) -> Tuple[List[str], List[str]]:
     now = current_version()
     if len(report) == 1 and report[0].endswith("nothing to add") and before == now:
         report.append("everything is already up to date")
+    report.extend(privacy)
     report.append("version: %s -> %s" % (before or "not recorded", now))
     plugin, market = _plugin_names()
     report.append("Claude Code users: also run `claude plugin marketplace update %s` and `claude plugin update %s@%s`." % (market, plugin, market))
@@ -691,57 +723,142 @@ def uninstall(target: str, dry_run: bool = False) -> Tuple[List[str], List[str]]
 # --------------------------------------------------------------------------- check
 
 
-def check(target: str) -> Tuple[List[str], bool]:
-    """Is ``target`` set up? Returns (lines, ok)."""
+def diagnose(target: str) -> Tuple[List[str], dict]:
+    """Return local details and a shareable summary built only from fixed strings."""
+    import os_config
+    import protect_team
+    import session_open
+
     lines = []
-    ok = True
+    checks = {}
+
+    def record(name, status, action=""):
+        checks[name] = {"status": status}
+        if action:
+            checks[name]["action"] = action
+
+    def result():
+        ready = all(item["status"] != "error" for item in checks.values())
+        return lines, {"schema_version": 1, "ready": ready, "checks": checks}
+
+    if not os.path.isdir(target):
+        lines.append("MISSING project folder")
+        record("target", "error", "Choose an existing project folder or run install with --create.")
+        return result()
+
+    try:
+        for relative in [name for name, _ in PROJECT_FILES] + list(interview_mod.OUTPUTS) + [RECORD]:
+            project_files.checked(target, relative)
+    except (OSError, ValueError):
+        lines.append("INVALID project entry. Check for links or unexpected file types in the project.")
+        record("project_files", "error", "Use regular project files and directories without links.")
+        return result()
+
+    missing = []
     for relative, _ in PROJECT_FILES:
-        present = os.path.isfile(os.path.join(target, *relative.split("/")))
+        present = os.path.isfile(_native(target, relative))
         lines.append("%s %s" % ("OK     " if present else "MISSING", relative))
-        ok = ok and present
+        if not present:
+            missing.append(relative)
+    if missing:
+        record("project_files", "error", "Run install with --dry-run to preview restoring the missing files.")
+        checks["project_files"]["missing"] = missing
+    else:
+        record("project_files", "ok")
+
+    files = {}
     if os.path.isfile(_native(target, RECORD)):
-        stamped, now = installed_version(target), current_version()
-        if stamped == now:
-            lines.append("OK      version %s" % now)
+        try:
+            files = read_record(target)
+        except (OSError, ValueError):
+            lines.append("INVALID %s. Restore a valid install record before updating or uninstalling." % RECORD)
+            record("record", "error", "Review the install record before updating or uninstalling.")
         else:
-            lines.append("INFO    installed with version %s; this copy is %s. Run: python3 tools/wizard/wizard.py update --target \"%s\"" % (
-                stamped or "(not recorded)", now, target))
+            stamped, now = installed_version(target), current_version()
+            if stamped == now:
+                lines.append("OK      version %s" % now)
+                record("record", "ok")
+            else:
+                lines.append("INFO    installed with version %s. This copy is %s. Preview an update with --dry-run." % (
+                    stamped or "(not recorded)", now))
+                record("record", "info", "Preview the version change with update --dry-run.")
+    else:
+        record("record", "info", "No install record. Run install to manage updates.")
+
     for relative, label in (("profile/owner.md", "who you are and your rules"), ("TEAM.md", "your team card")):
         present = os.path.isfile(_native(target, relative))
         lines.append("%s %s (%s%s)" % ("OK     " if present else "INFO   ", relative, label,
                                        "" if present else "; not written yet: run the interview"))
-    answers_path = _native(target, "profile/answers.json")
-    if os.path.isfile(answers_path):
-        try:
-            with open(answers_path, encoding="utf-8") as handle:
-                helpers = json.load(handle).get("helpers", [])
-        except (OSError, ValueError):
-            helpers = []
-        if "builder" in helpers:
-            git = interview_mod.is_git_project(target)
-            lines.append("%s git project (the Builder needs one%s)" % (
-                "OK     " if git else "INFO   ", "" if git else "; run: git init, git add -A, git commit -m \"Start\""))
+    try:
+        helpers = protect_team.helpers_on(target)
+        choices = {helper["id"] for helper in interview_mod.load_script()["helpers"]}
+        if helpers is not None and not set(helpers).issubset(choices):
+            raise protect_team.TeamError("unknown helper")
+        if helpers is None and ("profile/answers.json" in files or os.path.isfile(_native(target, "profile/owner.md"))):
+            raise protect_team.TeamError("missing choices")
+    except protect_team.TeamError:
+        lines.append("INVALID profile/answers.json. Restore the saved helper choices or review the interview again.")
+        record("interview", "error", "Restore profile/answers.json or review the interview with the owner.")
+        helpers = None
+    else:
+        if helpers is None:
+            record("interview", "info", "Run interview to personalize the team.")
+        else:
+            record("interview", "ok")
+
+    git = interview_mod.is_git_project(target)
+    if helpers and "builder" in helpers:
+        lines.append("%s git project (the Builder needs one%s)" % (
+            "OK     " if git else "INFO   ", "" if git else ". See the setup instructions before staging files"))
+    if not git:
+        record("privacy", "info", "After git init, run update before staging any files.")
+    else:
+        exposed = _exposed_files(target, include_untracked=True)
+        if exposed is None:
+            lines.append("INFO    Git index could not be checked. Review private files before sharing.")
+            record("privacy", "info", "Check Git exclusions and tracked files manually.")
+        elif exposed:
+            lines.append("WARNING %d private file(s) tracked or visible to Git. Check exclusions and history." % exposed)
+            record("privacy", "error", "Review tracked files and exclusions before sharing. Updates cannot erase history.")
+        else:
+            record("privacy", "ok")
+
     hiding = [name for name in HERMES_OVERRIDES if os.path.isfile(_native(target, name))]
     if hiding:
         lines.append("INFO    %s present: Hermes Agent reads it instead of AGENTS.md, so the team won't load there" % " and ".join(hiding))
     agents_md = os.path.isfile(os.path.join(target, "AGENTS.md"))
     lines.append("%s AGENTS.md (harness-neutral entry point)" % ("OK     " if agents_md else "INFO   "))
-    tools_dir = os.path.join(ENGINE_DIR, "tools")
-    if tools_dir not in sys.path:
-        sys.path.insert(0, tools_dir)
-    import session_open  # noqa: E402  (engine/tools is put on the path above)
+    try:
+        config, _ = os_config.load_config(target)
+        caps = (config or {}).get("memory_caps")
+        if isinstance(caps, list):
+            for entry in caps:
+                if isinstance(entry, dict) and isinstance(entry.get("path"), str):
+                    project_files.checked(target, entry["path"].strip().replace("\\", "/"))
+        report, problems, _ = session_open.build_report({}, target)
+        lines.extend(report)
+    except (OSError, ValueError, os_config.ConfigError):
+        problems = True
+        lines.append("INVALID configuration or memory path. Check os.config.json and use regular project files.")
+    if problems:
+        record("session", "error", "Run check without --json locally to inspect memory, configuration and boot details.")
+    else:
+        record("session", "ok")
+    return result()
 
-    report, problems, _ = session_open.build_report({}, target)
-    lines.extend(report)
-    return lines, ok and not problems
+
+def check(target: str) -> Tuple[List[str], bool]:
+    """Retain the original Python API for callers that only need the local report."""
+    lines, summary = diagnose(target)
+    return lines, summary["ready"]
 
 
 # --------------------------------------------------------------------------- interview
 
 GIT_HINT = (
     "wizard: note: the Builder works in its own copy of your project, which it makes with git. This folder isn't a\n"
-    "wizard: git project yet. To make it one, run these in the folder: git init, then git add -A, then\n"
-    "wizard: git commit -m \"Start\". Until then, ask the Builder for small jobs only, or leave it for later."
+    "wizard: git project yet. After git init, run wizard.py update for this folder to add privacy exclusions.\n"
+    "wizard: Review git status before staging individual files. The Builder needs a first commit."
 )
 
 
@@ -797,7 +914,97 @@ def run_interview(target: str, answers_file: Optional[str], redo: bool, dry_run:
             print(GIT_HINT)
         harness = interview_mod.HARNESS_FOR_TOOL[answers["tool"]]
         print("wizard: your tool uses --harness %s. If you haven't installed for it yet: "
-              "python3 tools/wizard/wizard.py install --target \"%s\" --harness %s" % (harness, target, harness))
+              "python3 tools/wizard/wizard.py install --target %s --harness %s" % (
+                  harness, interview_mod.quoted_path(target), harness))
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- memory
+
+
+def memory(target: str, query: Optional[str]) -> int:
+    """Give every harness the same handoff history and source lines as the plugin."""
+    import os_config
+    import recall
+
+    try:
+        project_files.checked(target, "os.config.json")
+        config, _ = os_config.load_config(target)
+        if config is None:
+            raise ValueError("no os.config.json in this folder. Choose an installed project")
+        if query is not None:
+            hits = recall.search(target, query)
+            if not hits:
+                sys.stderr.write("wizard: no matching passages in this project's memory\n")
+                return EXIT_PROBLEMS
+            print(recall.render(hits), end="")
+        else:
+            name, created = recall.save_handoff(target)
+            print("wizard: %s .sotacommand/history/%s" % ("saved" if created else "unchanged", name))
+    except (OSError, ValueError, os_config.ConfigError) as exc:
+        sys.stderr.write("wizard: memory: %s\n" % exc)
+        return EXIT_PROBLEMS
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- demo
+
+
+def demo() -> int:
+    """Exercise the real installer, policy hook and memory search without a user project."""
+    import io
+    import tempfile
+    import protect_team
+    import recall
+
+    script = interview_mod.load_script()
+    answers = interview_mod.normalize(script, {
+        "name": "Studio lead", "project": "Night School", "kind": "artist",
+        "what": "We host evening printmaking workshops.",
+        "helpers": ["researcher", "repurposer"],
+        "focus": {"researcher": "Compare two rooms for our printmaking workshop."},
+    })
+    print("SOTACOMMAND  /  Night School  /  Offline demo")
+    print("Sample interview and hook events. No agent or API key needed.\n")
+    with tempfile.TemporaryDirectory(prefix="sotacommand-demo-") as target:
+        _, skipped = install(target, ["generic"])
+        if skipped:
+            raise ValueError("could not install all sample skills")
+        _, written = interview_mod.write_outputs(script, answers, target)
+        write_record(target, written)
+        card = _read(_native(target, "TEAM.md")) or ""
+        prompt = "Researcher: " + answers["focus"]["researcher"]
+        if prompt not in card:
+            raise ValueError("the sample team card is missing its first assignment")
+        print("1  TEAM.md")
+        print("   " + prompt)
+
+        print("2  Check who can take the job")
+        for role, expected in (("researcher", "allowed"), ("builder", "denied")):
+            event = {"tool_name": "Agent", "tool_input": {"subagent_type": role}}
+            output = io.StringIO()
+            code = protect_team.main(["--root", target], stdin=io.StringIO(json.dumps(event)), stdout=output)
+            response = json.loads(output.getvalue() or "{}")
+            decision = response.get("hookSpecificOutput", {}).get("permissionDecision")
+            actual = "allowed" if not response else "denied" if decision == "deny" else "unknown"
+            if code or actual != expected:
+                raise ValueError("unexpected team policy result for " + role)
+            print("   %s %s" % (role, actual))
+
+        print("3  Recall a decision after the handoff changes")
+        _write(target, "memory/HANDOFF.md", "We booked the courtyard studio. It has 24 seats.\n")
+        archived = recall.archive_handoff(target)
+        _write(target, "memory/HANDOFF.md", "Next job: prepare the invitation.\n")
+        hits = recall.search(target, "courtyard", limit=1)
+        if not archived or not hits or not hits[0][0].endswith("/" + archived):
+            raise ValueError("could not recall the previous handoff")
+        print("   " + hits[0][2])
+        print("   Source: %s:%d" % hits[0][:2])
+        _, ready = check(target)
+        if not ready:
+            raise ValueError("the sample project failed its health check")
+    print("\nwizard: ready (demo project removed)")
+    print("Next: open the SOTACOMMAND folder in your AI tool and type WIZARD.")
     return EXIT_OK
 
 
@@ -810,9 +1017,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="Set SOTACOMMAND up in a project, for any agent harness. The agent-facing procedure is WIZARD.md.",
         epilog="Exit codes: 0 ok, 1 a check failed or something was skipped, 2 usage error.",
     )
-    sub = parser.add_subparsers(dest="command", metavar="{doctor,install,interview,questions,check,update,uninstall}")
+    sub = parser.add_subparsers(dest="command")
     sub.required = True
     sub.add_parser("doctor", help="check this machine")
+    sub.add_parser("demo", help="try a temporary team, a policy decision and memory recall offline")
     inst = sub.add_parser("install", help="install SOTACOMMAND into a project folder")
     inst.add_argument("--target", required=True, help="your project folder")
     inst.add_argument("--harness", action="append", choices=HARNESSES,
@@ -829,6 +1037,12 @@ def build_parser() -> argparse.ArgumentParser:
     itv.add_argument("--dry-run", action="store_true", help="check the answers and say what would be written")
     chk = sub.add_parser("check", help="check that a project is set up")
     chk.add_argument("--target", required=True, help="your project folder")
+    chk.add_argument("--json", action="store_true", help="return status and next actions without project paths or answers")
+    mem = sub.add_parser("memory", help="save a handoff or find a decision in local project notes")
+    mem.add_argument("--target", required=True, help="your installed project folder")
+    choice = mem.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--save", action="store_true", help="archive the current memory/HANDOFF.md if it changed")
+    choice.add_argument("--find", metavar="WORDS", help="search private notes and show matching passages with file and line")
     upd = sub.add_parser("update", help="bring an installed project up to this version, keeping every file you changed")
     upd.add_argument("--target", required=True, help="your project folder")
     upd.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
@@ -840,6 +1054,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "demo":
+        try:
+            return demo()
+        except (OSError, ValueError) as exc:
+            sys.stderr.write("wizard: demo failed: %s\n" % exc)
+            return EXIT_PROBLEMS
     if args.command == "doctor":
         lines, ok = doctor()
         print("\n".join(lines))
@@ -849,26 +1069,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(script, indent=2, ensure_ascii=False) if args.json else interview_mod.render_questions(script), end="" if not args.json else "\n")
         return EXIT_OK
     target = os.path.abspath(os.path.expanduser(args.target))
+    if args.command == "memory":
+        return memory(target, args.find)
     if args.command == "interview":
         return run_interview(target, args.answers, args.redo, args.dry_run)
     if args.command == "install":
-        if args.create and not os.path.exists(target):
-            if args.dry_run:
+        try:
+            create = args.create and not os.path.exists(target)
+            if create and args.dry_run:
                 import tempfile
                 print("would create the folder %s" % target)
-                preview = tempfile.mkdtemp(prefix="wizard-preview-")
-                try:
-                    lines, _ = install(preview, args.harness or ["generic"], args.include_labs, True)
-                finally:
-                    shutil.rmtree(preview, ignore_errors=True)
-                print("\n".join(line.replace("wrote ", "would write ", 1) if line.startswith("wrote ") else line for line in lines))
-                print("wizard: dry run, nothing written")
-                return EXIT_OK
-            os.makedirs(target)
-            print("created the folder %s" % target)
-        try:
-            lines, skipped = install(target, args.harness or ["generic"], args.include_labs, args.dry_run)
-        except ValueError as exc:
+                with tempfile.TemporaryDirectory(prefix="wizard-preview-") as preview:
+                    lines, skipped = install(preview, args.harness or ["generic"], args.include_labs,
+                                             True, preview_new_folder=target)
+            else:
+                if create:
+                    os.makedirs(target)
+                    print("created the folder %s" % target)
+                lines, skipped = install(target, args.harness or ["generic"], args.include_labs, args.dry_run)
+        except (OSError, ValueError) as exc:
             sys.stderr.write("wizard: error: %s\n" % exc)
             return EXIT_USAGE
         print("\n".join(lines))
@@ -877,7 +1096,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "update":
         try:
             lines, kept = update(target, args.dry_run)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             sys.stderr.write("wizard: error: %s\n" % exc)
             return EXIT_USAGE
         print("\n".join(lines))
@@ -896,10 +1115,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             print("wizard: uninstalled from %s%s" % (target, "; kept %d changed file(s)" % len(kept) if kept else ""))
         return EXIT_PROBLEMS if kept else EXIT_OK
-    if not os.path.isdir(target):
+    lines, summary = diagnose(target)
+    if args.json:
+        print(json.dumps(summary, sort_keys=True, indent=2))
+        if "target" in summary["checks"]:
+            return EXIT_USAGE
+        return EXIT_OK if summary["ready"] else EXIT_PROBLEMS
+    if "target" in summary["checks"]:
         sys.stderr.write("wizard: error: target folder does not exist: %s\n" % target)
         return EXIT_USAGE
-    lines, ok = check(target)
+    ok = summary["ready"]
     print("\n".join(lines))
     print("wizard: %s" % ("ready" if ok else "needs attention (see the lines above)"))
     return EXIT_OK if ok else EXIT_PROBLEMS

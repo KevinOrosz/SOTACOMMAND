@@ -15,7 +15,7 @@
 # and llms.txt and the README proof block then switch to absolute links.
 
 title: SOTACOMMAND
-description: "A portable operating system for a team of AI agents: roles, skills, memory and governance as plain files, with each skill's eval results published."
+description: "Set up six AI roles, review their permissions and search decisions across sessions. Try a local example before installing."
 lang: en
 
 # The site ships its own layout and stylesheet, so no theme is loaded.

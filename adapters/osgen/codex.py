@@ -95,6 +95,8 @@ def _read_state(path: str) -> Tuple[List[str], Dict[str, str]]:
         raise CodexError("%s is unreadable: %s" % (path, exc))
     managed = data.get("managed", []) if isinstance(data, dict) else []
     hashes = data.get("hashes", {}) if isinstance(data, dict) else {}
+    if not isinstance(data, dict) or not isinstance(managed, list) or not all(isinstance(name, str) for name in managed):
+        raise CodexError("invalid managed skills list in the install record")
     hashes = {k: v for k, v in hashes.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(hashes, dict) else {}
     return [name for name in managed if isinstance(name, str)], hashes
 
@@ -141,8 +143,9 @@ def install(
     target: str,
     include_labs: bool = False,
     force: bool = False,
+    dry_run: bool = False,
 ) -> Tuple[List[str], List[str]]:
-    """Install into ``target``. Returns (report lines, skipped skill names)."""
+    """Plan or install into ``target``. Returns (report lines, skipped skill names)."""
     if not os.path.isdir(target):
         raise CodexError("target directory does not exist: %s" % target)
     report: List[str] = []
@@ -154,7 +157,8 @@ def install(
     project_files.checked(target, "AGENTS.md")
     for name, _ in skills:
         project_files.checked(target, os.path.join(SKILLS_DIR, name), directory=True)
-    os.makedirs(skills_dir, exist_ok=True)
+    if not dry_run:
+        os.makedirs(skills_dir, exist_ok=True)
     state_path = os.path.join(skills_dir, STATE_FILE)
     previous_list, recorded = _read_state(state_path)
     if any(not re.fullmatch("[a-z0-9][a-z0-9-]*", name) for name in previous_list):
@@ -181,6 +185,10 @@ def install(
             kept.append(name)
             hashes.update({k: v for k, v in recorded.items() if k.startswith(name + "/")})
             continue
+        if dry_run:
+            action = "refresh" if os.path.lexists(destination) else "install"
+            report.append("would %s skill %s in .agents/skills/" % (action, name))
+            continue
         staging = tempfile.mkdtemp(prefix=".%s-" % name, dir=skills_dir)
         try:
             copy = os.path.join(staging, name)
@@ -206,6 +214,11 @@ def install(
         kept.append(name)
         hashes.update({k: v for k, v in recorded.items() if k.startswith(name + "/")})
 
+    agents_md = os.path.join(target, "AGENTS.md")
+    if dry_run:
+        report.append("would write .agents/skills/" + STATE_FILE)
+        report.append("kept existing AGENTS.md" if os.path.exists(agents_md) else "would write AGENTS.md")
+        return report, skipped
     with project_files.open_regular(target, os.path.join(SKILLS_DIR, STATE_FILE), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(
             {"installer": "adapters/generate.py --harness codex", "managed": sorted(installed + kept),
@@ -215,7 +228,6 @@ def install(
         )
         handle.write("\n")
 
-    agents_md = os.path.join(target, "AGENTS.md")
     if os.path.exists(agents_md):
         report.append("kept existing AGENTS.md")
     else:

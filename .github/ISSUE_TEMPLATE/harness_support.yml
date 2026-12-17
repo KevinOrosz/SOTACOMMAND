@@ -6,14 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        The engine is written once, as `AGENTS.md` plus Agent Skills. Adapters generate what each
-        harness reads:
-
-        - Claude Code: a plugin.
-        - Codex: `AGENTS.md` and `.agents/skills/`.
-        - GitHub Copilot: `.github/agents/`.
-
-        Cursor and Gemini CLI are planned.
+        Check the [harness guide](https://github.com/KevinOrosz/SOTACOMMAND/blob/main/site/harnesses.md)
+        for current adapters and their limits. Use a synthetic project when sharing an example.
+        Keep your team card and interview answers private.
 
   - type: dropdown
     id: harness
@@ -25,6 +20,8 @@ body:
         - GitHub Copilot
         - Cursor
         - Gemini CLI
+        - Hermes Agent
+        - Flat prompt
         - Another harness
     validations:
       required: true

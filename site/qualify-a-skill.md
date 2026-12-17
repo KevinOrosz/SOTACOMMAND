@@ -202,9 +202,9 @@ Raw results are never committed. Commit a redacted summary instead:
 
 ## In CI
 
-- **Every pull request** that touches `packs/` or `labs/` runs only the changed plugins, with cheap graders, `--ablation none` and a cost ceiling. One arm halves the cost, and the result catches breakage without claiming a Δ.
-- **Releases and manual runs** run the full suite with `--ablation with-without`, which is what qualifies a skill.
-- Both pin the models from repository variables and pass `--trust-plugin` and `--no-publish`, so a job never waits at a prompt and the report stays with the job.
+Maintainers run `evals.yml` manually from the reviewed default branch. Pull requests and releases do not start paid model evaluations. The workflow runs the full plugin suite with `--ablation with-without`. Set `EVAL_MODEL`, `EVAL_JUDGE_MODEL` and the `EVAL_MAX_COST_FULL` ceiling before dispatch.
+
+Restrict the `plugin-evaluations` environment to the default branch. Keep `EVAL_ANTHROPIC_API_KEY` there. When the credential is absent the job skips model calls. Review the redacted results before publishing a summary.
 
 ## Read the dashboard
 
