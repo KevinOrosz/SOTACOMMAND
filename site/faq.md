@@ -8,7 +8,7 @@ description: "Answers on setup help, models, harnesses, the stable rule, re-runn
 
 ## Can someone set this up for me?
 
-Yes. Setup help is available for teams that would rather have it installed and tuned for them. Nothing here depends on it, though: the [quickstart](quickstart.md) and the [harness guide](harnesses.md) cover installing everything yourself.
+Open the clone in a file-aware assistant and type `WIZARD`. Review its plan before it writes to your project. The [quickstart](quickstart.md) and [harness guide](harnesses.md) cover a manual install.
 
 <!-- cta -->
 
@@ -18,7 +18,7 @@ No. Roles declare the capability tier they need (low, mid or high) instead of na
 
 ## Which harnesses does it support?
 
-Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and Hermes Agent, plus any chat assistant or agent wrapper through one flat prompt file. Only Claude Code enforces the role boundaries with tool limits, hooks and worktrees; elsewhere they are rules the model follows. [Harnesses](harnesses.md) has the setup for each.
+Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and Hermes Agent, plus any chat assistant or agent wrapper through one flat prompt file. The Claude Code plugin includes tool limits, hooks and worktrees. Elsewhere, check the host permissions and treat instructions as guidance. [Harnesses](harnesses.md) has the setup for each.
 
 ## What does "stable" mean for a skill?
 
@@ -38,7 +38,7 @@ No. The tools are standard-library Python, and they make no network calls and no
 
 ## Will updates overwrite my settings and notes?
 
-They're designed not to. The engine keeps your instance files, meaning your configuration, your profile and your memory, in your own project, where a plugin update never touches them. The installer (`tools/wizard/wizard.py install`) only ever adds files that don't exist yet, and the tests check that it never overwrites one.
+They're designed not to. The engine keeps your instance files, meaning your configuration, your profile and your memory, in your own project, where a plugin update never touches them. Run `python3 tools/wizard/wizard.py update --target ~/my-project --dry-run` to inspect the plan. Review conflicts before adopting a suggested replacement.
 
 ## What can the owner-auditor see and change?
 

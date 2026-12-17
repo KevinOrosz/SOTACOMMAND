@@ -44,6 +44,25 @@ class RecallTests(support.TempDirTestCase):
         self.assertIsNone(recall.archive_handoff(self.root, at(0)))
         self.assertFalse(os.path.exists(os.path.join(self.root, ".sotacommand")))
 
+    def test_rapid_saves_keep_order_and_honor_retention(self):
+        support.write(os.path.join(self.root, "os.config.json"), json.dumps({"recall": {"keep": 3}}))
+        for n in range(6):
+            self.handoff("Revision %d\n" % n)
+            self.assertIsNotNone(recall.archive_handoff(self.root, T0))
+            self.assertIsNone(recall.archive_handoff(self.root, T0))
+        kept = recall.snapshots(self.root)
+        self.assertEqual(len(kept), 3)
+        for revision, name in enumerate(kept, 3):
+            with open(os.path.join(self.root, recall.HISTORY, name), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "Revision %d\n" % revision)
+
+    def test_recall_handles_japanese_and_accented_terms(self):
+        self.handoff("版画教室は中庭で開催します。\n\nCafé rehearsal.\n")
+        for fts in (True, False):
+            with self.subTest(fts=fts):
+                self.assertEqual(recall.search(self.root, "版画教室", use_fts=fts)[0][1], 1)
+                self.assertEqual(recall.search(self.root, "CAFE\u0301", use_fts=fts)[0][1], 3)
+
     def test_only_the_newest_copies_stay(self):
         support.write(os.path.join(self.root, "os.config.json"), json.dumps({"recall": {"keep": 3}}))
         for n in range(6):

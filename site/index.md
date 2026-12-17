@@ -1,31 +1,33 @@
 ---
 title: Overview
 nav_order: 1
-description: "What the project is: a portable operating system for a team of AI agents, shipped as plain files, with each skill's eval results published."
+description: "Try six AI roles on a sample project, preview an installation and find decisions from a past session."
 ---
 
-# Run your AI agents like a team
+# Decide who does what
 
-This project is a portable operating system for a team of AI agents. Every agent gets a role with hard boundaries. Skills have to prove they help before anyone relies on them. Memory stays small enough to load at the start of every session, and governance checks work before it's called done. Everything is plain files that any harness can read, and nothing in them is tied to one model vendor.
+Use the researcher to compare two rooms, the builder to update the booking form and the writer to draft an invitation. You decide when to book the room and who gets the invitation.
 
-> **Status: pre-release.** The engine plugin, the skills toolchain, these docs and the eval dashboard are built and tested. Open gaps are listed in the repository's `ROADMAP.md`. To start, open the repository in any agent tool and type `WIZARD`.
+[Start with a sample project](quickstart.md) or open the clone in your agent tool and type `WIZARD`. The interview creates a team card, project instructions and a place to record decisions. You can choose the roles you need.
+
+<div id="setup-planner" hidden></div>
 
 ## Four layers in one place
 
-Each of these layers is easy to find on its own. A prompt pack gives you skills without governance. A framework gives you code without an operating doctrine. A memory system gives you recall without a team. This project ships all four, designed to work together:
+The project folder carries your instructions across sessions. Here is where to look when a job needs a different role, a review or a decision from last week.
 
 | Layer | What you get |
 |---|---|
-| **Team** | Role contracts with hard boundaries and handoffs. Each role owns one lane and hands back a defined result. |
+| **Team** | Six role descriptions with handoffs. The host determines which tool restrictions apply. |
 | **Skills** | A library with a status lifecycle: experimental, stable and retired. Every stable skill ships its eval cases and results. |
-| **Memory** | Three tiers with size caps and decay, so the context loaded at the start of a session stays small and current. |
-| **Governance** | Routing, pushback, convergence, an audit of the owner's time, and verify-before-done. |
+| **Memory** | A short handoff, lessons and a searchable history of decisions. |
+| **Governance** | A review process for work, an owner-time audit and checks before closing a task. |
 
 [Concepts](concepts.md) explains each layer with a diagram.
 
 ## Proof, not claims
 
-A skill is called stable only when it measurably beats having no skill at all. Each skill ships eval cases in the standard `claude plugin eval` format. Every case runs three times with the skill and three times without it, which gives two numbers: the with-skill score, from 0 to 1, and Δ, how far that score sits above the no-skill baseline.
+A skill is called stable only when it measurably beats having no skill at all. Each skill ships eval cases in the standard `claude plugin eval` format. A qualifying evaluation runs each case at least three times with the skill and three times without it, which gives two numbers: the with-skill score, from 0 to 1, and Δ, how far that score sits above the no-skill baseline.
 
 - **Stable** means a with-skill score of at least 0.80 and a Δ of at least +0.20, over 3 or more runs.
 - **Experimental** means the skill loads but hasn't proven itself yet.

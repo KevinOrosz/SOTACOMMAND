@@ -33,6 +33,51 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertRegex(result.stdout, r"OK   python 3\.\d+")
 
+    def test_save_and_recall_from_a_different_working_folder(self):
+        self.assertEqual(run("install", "--target", self.target).returncode, 0)
+        for text in ("The courtyard has 24 seats.", "The invitation is ready."):
+            with open(self.path("memory", "HANDOFF.md"), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            saved = run("memory", "--target", self.target, "--save")
+            self.assertEqual(saved.returncode, 0, saved.stdout + saved.stderr)
+            self.assertIn("saved", saved.stdout)
+            self.assertNotIn(text, saved.stdout)
+        same = run("memory", "--target", self.target, "--save")
+        self.assertEqual(same.returncode, 0)
+        self.assertIn("unchanged", same.stdout)
+        found = run("memory", "--target", self.target, "--find", "courtyard")
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertIn(".sotacommand/history/handoff-", found.stdout)
+        self.assertIn(".md:1", found.stdout)
+        self.assertIn("24 seats", found.stdout)
+        self.assertEqual(run("memory", "--target", self.target, "--find", "missingphrase").returncode, 1)
+        self.assertEqual(len(os.listdir(self.path(".sotacommand", "history"))), 2)
+
+    def test_memory_requires_a_configured_project_and_an_explicit_choice(self):
+        for mode in (("--save",), ("--find", "courtyard")):
+            self.assertEqual(run("memory", "--target", self.target, *mode).returncode, 1)
+        self.assertEqual(os.listdir(self.target), [])
+        self.assertEqual(run("memory", "--target", self.target, "--save", "--find", "word").returncode, 2)
+        self.assertEqual(run("memory", "--target", self.target).returncode, 2)
+
+    def test_demo_runs_offline_outside_project_and_cleans_up(self):
+        original = b"real project\n"
+        with open(self.path("TEAM.md"), "wb") as handle:
+            handle.write(original)
+        env = dict(os.environ, TMPDIR=self.target, TEMP=self.target, TMP=self.target,
+                   CLAUDE_PROJECT_DIR=self.target)
+        result = subprocess.run([sys.executable, WIZARD, "demo"], cwd=self.target, env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("researcher allowed", result.stdout)
+        self.assertIn("builder denied", result.stdout)
+        self.assertIn("24 seats", result.stdout)
+        self.assertIn("wizard: ready", result.stdout)
+        self.assertNotIn(self.target, result.stdout)
+        self.assertEqual(os.listdir(self.target), ["TEAM.md"])
+        self.assertEqual(self.read("TEAM.md"), original.decode())
+        self.assertEqual(run("demo", "--target", self.target).returncode, 2)
+
     def test_generic_install_is_ready(self):
         result = run("install", "--target", self.target)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -40,7 +85,7 @@ class WizardTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(self.path(*relative.split("/"))), relative)
         self.assertTrue(os.path.isfile(self.path(".agents", "skills", "csv-summary", "SKILL.md")))
         self.assertFalse(os.path.exists(self.path(".github")), "copilot files only on request")
-        config = json.load(open(self.path("os.config.json"), encoding="utf-8"))
+        config = json.loads(self.read("os.config.json"))
         self.assertIn("os.config.json", config["protected_paths"])
         check = run("check", "--target", self.target)
         self.assertEqual(check.returncode, 0, check.stdout)
@@ -55,8 +100,8 @@ class WizardTests(unittest.TestCase):
         result = run("install", "--target", self.target)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("kept existing memory/HANDOFF.md", result.stdout)
-        self.assertEqual(open(self.path("memory", "HANDOFF.md"), encoding="utf-8").read(), "# Mine\n")
-        self.assertEqual(open(self.path("AGENTS.md"), encoding="utf-8").read(), "# My agents\n")
+        self.assertEqual(self.read("memory", "HANDOFF.md"), "# Mine\n")
+        self.assertEqual(self.read("AGENTS.md"), "# My agents\n")
 
     def test_copilot_and_claude(self):
         result = run("install", "--target", self.target, "--harness", "copilot", "--harness", "claude")
@@ -72,11 +117,109 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.listdir(self.target), [])
         self.assertIn("dry run, nothing written", result.stdout)
+        self.assertNotRegex(result.stdout, r"(?m)^wrote ")
+        self.assertIn("would install skill csv-summary", result.stdout)
+        self.assertIn("would write .sotacommand/install.json", result.stdout)
+
+    def test_preview_new_folder_uses_the_real_target_and_parent_git_context(self):
+        os.makedirs(self.path(".git"))
+        target = self.path("project with spaces")
+        preview = run("install", "--target", target, "--create", "--dry-run", "--harness", "hermes")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('hermes skills trust "%s"' % target, preview.stdout)
+        self.assertIn("would add Git exclusions", preview.stdout)
+        self.assertNotIn("wizard-preview-", preview.stdout)
+        self.assertNotIn("git init", preview.stdout)
+        self.assertFalse(os.path.exists(target))
+
+    def test_preview_reports_existing_skill_conflicts_without_writes(self):
+        os.makedirs(self.path(".agents", "skills", "csv-summary"))
+        with open(self.path("AGENTS.md"), "w", encoding="utf-8") as handle:
+            handle.write("my team\n")
+        with open(self.path(".agents", "skills", "csv-summary", "SKILL.md"), "w", encoding="utf-8") as handle:
+            handle.write("my guide\n")
+        preview = run("install", "--target", self.target, "--dry-run")
+        self.assertEqual(preview.returncode, 1, preview.stdout + preview.stderr)
+        self.assertIn("kept existing AGENTS.md", preview.stdout)
+        self.assertIn("skipped csv-summary", preview.stdout)
+        self.assertEqual(sorted(os.listdir(self.target)), [".agents", "AGENTS.md"])
+        applied = run("install", "--target", self.target)
+        self.assertEqual(applied.returncode, preview.returncode)
+        self.assertEqual(self.read(".agents", "skills", "csv-summary", "SKILL.md"), "my guide\n")
 
     def test_check_on_an_empty_folder_needs_attention(self):
         result = run("check", "--target", self.target)
         self.assertEqual(result.returncode, 1)
         self.assertIn("MISSING os.config.json", result.stdout)
+
+    def test_check_json_has_stable_keys_and_no_project_data(self):
+        missing = run("check", "--target", self.target, "--json")
+        self.assertEqual(missing.returncode, 1)
+        status = json.loads(missing.stdout)
+        self.assertEqual(status["schema_version"], 1)
+        self.assertFalse(status["ready"])
+        self.assertEqual(status["checks"]["project_files"]["status"], "error")
+        self.assertIn("install", status["checks"]["project_files"]["action"])
+        self.assertNotIn(self.target, missing.stdout)
+        self.assertEqual(run("install", "--target", self.target).returncode, 0)
+        before = os.stat(self.path(".sotacommand", "install.json")).st_mtime_ns
+        ready = run("check", "--target", self.target, "--json")
+        self.assertEqual(ready.returncode, 0, ready.stdout + ready.stderr)
+        self.assertTrue(json.loads(ready.stdout)["ready"])
+        self.assertEqual(json.loads(ready.stdout)["checks"]["interview"]["status"], "info")
+        self.assertNotIn(self.target, ready.stdout)
+        self.assertEqual(os.stat(self.path(".sotacommand", "install.json")).st_mtime_ns, before)
+        gone = run("check", "--target", self.path("missing"), "--json")
+        self.assertEqual(gone.returncode, 2)
+        self.assertFalse(json.loads(gone.stdout)["ready"])
+        self.assertNotIn(self.target, gone.stdout + gone.stderr)
+
+    def test_check_rejects_invalid_or_lost_helper_choices(self):
+        self.assertEqual(run("install", "--target", self.target).returncode, 0)
+        os.makedirs(self.path("profile"), exist_ok=True)
+        with open(self.path("profile", "owner.md"), "w", encoding="utf-8") as handle:
+            handle.write("private-owner-marker")
+        for value in (None, "[]", "{", '{"helpers":123}', '{"helpers":["private-owner-marker"]}'):
+            if value is not None:
+                with open(self.path("profile", "answers.json"), "w", encoding="utf-8") as handle:
+                    handle.write(value)
+            with self.subTest(value=value):
+                plain = run("check", "--target", self.target)
+                self.assertEqual(plain.returncode, 1, plain.stdout + plain.stderr)
+                self.assertIn("profile/answers.json", plain.stdout)
+                self.assertNotIn("wizard: ready", plain.stdout)
+                result = run("check", "--target", self.target, "--json")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(json.loads(result.stdout)["checks"]["interview"]["status"], "error")
+                self.assertNotIn("private-owner-marker", result.stdout + result.stderr)
+
+    def test_check_rejects_corrupt_install_state(self):
+        self.assertEqual(run("install", "--target", self.target).returncode, 0)
+        with open(self.path(".sotacommand", "install.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"version":"private-string","files":[]}')
+        check = run("check", "--target", self.target, "--json")
+        self.assertEqual(check.returncode, 1)
+        self.assertNotIn("private-string", check.stdout + check.stderr)
+        self.assertEqual(json.loads(check.stdout)["checks"]["record"]["status"], "error")
+
+    @unittest.skipUnless(shutil.which("git"), "Git unavailable")
+    def test_update_adds_private_exclusions_to_a_later_git_project(self):
+        self.assertEqual(run("install", "--target", self.target).returncode, 0)
+        subprocess.run(["git", "init", "-q", self.target], check=True)
+        with open(self.path("TEAM.md.new2"), "w", encoding="utf-8") as handle:
+            handle.write("private notes")
+        dry = run("update", "--target", self.target, "--dry-run")
+        self.assertIn("would add Git exclusions", dry.stdout)
+        self.assertFalse(os.path.exists(self.path(".gitignore")))
+        self.assertEqual(run("update", "--target", self.target).returncode, 0)
+        for private in ("TEAM.md.new2", "memory/owner-ledger.md", ".sotacommand/history/session"):
+            subprocess.run(["git", "-C", self.target, "check-ignore", "-q", "--", private], check=True)
+        self.assertEqual(run("check", "--target", self.target).returncode, 0)
+        subprocess.run(["git", "-C", self.target, "add", "-f", "--", "TEAM.md.new2"], check=True)
+        exposed = run("check", "--target", self.target, "--json")
+        self.assertEqual(exposed.returncode, 1)
+        self.assertEqual(json.loads(exposed.stdout)["checks"]["privacy"]["status"], "error")
+        self.assertNotIn("private notes", exposed.stdout)
 
     def test_cursor_gemini_and_flat(self):
         result = run("install", "--target", self.target, "--harness", "cursor", "--harness", "gemini", "--harness", "flat")
@@ -106,7 +249,7 @@ class WizardTests(unittest.TestCase):
         again = run("install", "--target", self.target, "--harness", "hermes")
         self.assertNotIn("git init", again.stdout)
         self.assertIn("Heads up: .hermes.md is in this folder, and Hermes reads it INSTEAD of AGENTS.md", again.stdout)
-        self.assertEqual(open(self.path(".hermes.md"), encoding="utf-8").read(), "# mine\n", "the owner's file is never touched")
+        self.assertEqual(self.read(".hermes.md"), "# mine\n", "the owner's file is never touched")
         self.assertIn("INFO    .hermes.md present: Hermes Agent reads it instead of AGENTS.md", run("check", "--target", self.target).stdout)
 
     def test_flat_alone_writes_no_agents_md(self):
@@ -317,6 +460,23 @@ class InterviewTests(unittest.TestCase):
         self.assertIn("Helpers on: researcher, owner-auditor, repurposer.", result.stdout)
         self.assertIn("**Voice:** clear, friendly, honest", self.read("profile", "owner.md"))
 
+    def test_team_card_uses_an_enabled_helpers_first_assignment(self):
+        answers = self.answers(helpers=["repurposer"], focus={"repurposer": "Draft a workshop invite."})
+        result = run("interview", "--target", self.target, "--answers", answers)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        card = self.read("TEAM.md")
+        self.assertIn("> Writer: Draft a workshop invite.", card)
+        self.assertNotIn("Researcher: ...", card)
+        self.assertNotIn("Run the owner-auditor for this week", card)
+        self.assertIn("memory --target", card)
+
+    def test_chat_card_leaves_disclosure_to_the_owner(self):
+        result = run("interview", "--target", self.target, "--answers", self.answers(tool="chat"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        card = self.read("TEAM.md")
+        self.assertIn("Keep private answers", card)
+        self.assertNotIn("Paste this whole file", card)
+
     def test_bad_answers_are_explained_and_nothing_is_written(self):
         cases = {
             "name is required": dict(ANSWERS, name=""),
@@ -391,15 +551,17 @@ class InterviewTests(unittest.TestCase):
             return  # the shell check below needs a POSIX sh
         home = os.path.realpath(tempfile.mkdtemp(prefix="wizard-home-"))
         self.addCleanup(shutil.rmtree, home, True)
-        os.makedirs(os.path.join(home, "Maya Studio"))
-        for folder in ("~/Maya Studio",):
+        for name in ("Maya Studio", 'Studio $1 "quoted"'):
+            os.makedirs(os.path.join(home, name))
+            folder = "~/" + name
             out = subprocess.run(["sh", "-c", "cd %s && pwd" % interview.cd_argument(folder)], env=dict(os.environ, HOME=home),
                                  stdout=subprocess.PIPE, universal_newlines=True)
-            self.assertEqual(os.path.realpath(out.stdout.strip()), os.path.join(home, "Maya Studio"))
+            self.assertEqual(os.path.realpath(out.stdout.strip()), os.path.join(home, name))
 
     def test_builder_without_git_gets_a_plain_hint(self):
         result = run("interview", "--target", self.target, "--answers", self.answers(helpers=["builder"]))
         self.assertIn("git init", result.stdout)
+        self.assertNotIn("git add -A", result.stdout)
         self.assertIn('INFO    git project (the Builder needs one', run("check", "--target", self.target).stdout)
         os.makedirs(self.path(".git"))
         self.assertIn("OK      git project", run("check", "--target", self.target).stdout)
@@ -586,7 +748,7 @@ class WizardDocsTests(unittest.TestCase):
     def test_wizard_md_names_only_real_commands(self):
         text = self.read("WIZARD.md")
         for command in re.findall(r"python3 tools/wizard/wizard\.py (\w+)", text):
-            self.assertIn(command, ("doctor", "install", "check", "uninstall", "questions", "interview", "update"))
+            self.assertIn(command, ("doctor", "demo", "install", "check", "memory", "uninstall", "questions", "interview", "update"))
         self.assertIn("## Done condition", text)
 
     def test_wizard_is_the_first_thing_a_newcomer_sees(self):
@@ -594,7 +756,7 @@ class WizardDocsTests(unittest.TestCase):
         top = readme.split("\n## ", 1)[0]
         self.assertIn("New to AI agents? Start here.", top)
         self.assertIn("Type **`WIZARD`**", top)
-        self.assertLess(readme.index("## What happens when you type WIZARD"), readme.index("## TL;DR"))
+        self.assertLess(readme.index("## What happens when you type WIZARD"), readme.index("## Your team"))
         for name in ("README.md", "START-HERE.md", "WIZARD.md", "integrations/second-brain/README.md"):
             self.assertIn("https://github.com/KevinOrosz/SOTASECONDBRAIN", self.read(*name.split("/")), name)
         wizard = self.read("WIZARD.md")
@@ -609,12 +771,12 @@ class WizardDocsTests(unittest.TestCase):
             self.assertIn("AGENTS.md", self.read(boot))
             self.assertIn("WIZARD", self.read(boot))
 
-    def test_readme_and_start_here_have_tldr_and_eli10(self):
+    def test_readme_and_start_here_show_a_first_job_and_demo(self):
         for name in ("README.md", "START-HERE.md"):
             text = self.read(name)
             with self.subTest(file=name):
-                self.assertIn("TL;DR", text)
-                self.assertIn("Explain it like I'm 10", text)
+                self.assertIn("A first job", text)
+                self.assertIn("python3 tools/wizard/wizard.py demo", text)
                 self.assertIn("WIZARD", text)
 
 
@@ -676,6 +838,32 @@ class ReviewFindingsWizardTests(unittest.TestCase):
         result = run("update", "--target", self.target)
         self.assertIn("beside it as AGENTS.md.new2", result.stdout)
         self.assertEqual(self.read("AGENTS.md.new"), "my own notes\n")
+
+    def test_update_preserves_an_edited_review_copy_and_is_repeatable(self):
+        original = self.read("AGENTS.md")
+        self.write("custom instructions\n", "AGENTS.md")
+        self.assertEqual(run("update", "--target", self.target).returncode, 1)
+        self.write("annotated review copy\n", "AGENTS.md.new")
+        dry = run("update", "--target", self.target, "--dry-run")
+        self.assertIn("AGENTS.md.new2", dry.stdout)
+        self.assertFalse(os.path.exists(self.path("AGENTS.md.new2")))
+        for _ in range(2):
+            self.assertEqual(run("update", "--target", self.target).returncode, 1)
+            self.assertEqual(self.read("AGENTS.md.new"), "annotated review copy\n")
+            self.assertEqual(self.read("AGENTS.md.new2"), original)
+            self.assertFalse(os.path.exists(self.path("AGENTS.md.new3")))
+        self.assertEqual(run("uninstall", "--target", self.target).returncode, 1)
+        self.assertEqual(self.read("AGENTS.md.new"), "annotated review copy\n")
+        self.assertFalse(os.path.exists(self.path("AGENTS.md.new2")))
+
+    def test_matching_unmanaged_review_copy_never_becomes_owned(self):
+        self.write(self.read("AGENTS.md"), "AGENTS.md.new")
+        self.write("custom instructions\n", "AGENTS.md")
+        run("update", "--target", self.target)
+        record = json.loads(self.read(".sotacommand", "install.json"))["files"]
+        self.assertNotIn("AGENTS.md.new", record)
+        run("uninstall", "--target", self.target)
+        self.assertTrue(os.path.isfile(self.path("AGENTS.md.new")))
 
     def test_update_does_not_treat_an_odd_encoding_as_missing(self):
         with open(self.path("AGENTS.md"), "wb") as handle:

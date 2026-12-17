@@ -9,7 +9,8 @@ session, so yesterday's note used to be gone the day after. Two things fix
 that:
 
 **History.** At session start, when the handoff differs from the last one
-kept, a copy goes to ``.sotacommand/history/handoff-<UTC time>.md``. The
+kept, a copy goes to ``.sotacommand/history/handoff-<UTC time>.md``. Multiple
+saves in one second get numbered suffixes so older decisions survive. The
 newest ``keep`` copies stay (default 200); older ones are removed.
 ``.sotacommand/**`` is a protected path in the config template, so agents
 can read the history but not rewrite it.
@@ -37,6 +38,7 @@ import os
 import re
 import sqlite3
 import sys
+import unicodedata
 from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 
 sys.dont_write_bytecode = True
@@ -50,8 +52,8 @@ DEFAULT_KEEP = 200
 SOURCES = ("memory", HISTORY)
 SINGLE_FILES = (os.path.join("profile", "owner.md"), "TEAM.md")
 MAX_FILE_BYTES = 512 * 1024
-_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_'-]*")
-_SNAPSHOT = re.compile(r"^handoff-\d{8}T\d{6}Z\.md$")
+_WORD = re.compile(r"[^\W_][\w'-]*")
+_SNAPSHOT = re.compile(r"handoff-(\d{8}T\d{6}Z)(?:_(\d{6}))?\.md")
 
 
 def _config(root: str) -> Optional[Dict[str, Any]]:
@@ -76,34 +78,57 @@ def snapshots(root: str) -> List[str]:
         return []
     if not os.path.isdir(folder):
         return []
-    return sorted(name for name in os.listdir(folder) if _SNAPSHOT.match(name))
+    return sorted(name for name in os.listdir(folder) if _SNAPSHOT.fullmatch(name))
+
+
+def save_handoff(root: str, now: Optional[datetime.datetime] = None) -> Tuple[str, bool]:
+    """Strict CLI path. Return the snapshot name and whether a new copy was saved."""
+    project_files.checked(root, "os.config.json")
+    config = _config(root)
+    if config is None:
+        raise ValueError("a valid os.config.json is required")
+    with project_files.open_regular(root, HANDOFF, "rb") as handle:
+        data = handle.read(MAX_FILE_BYTES + 1)
+    if not data.strip() or len(data) > MAX_FILE_BYTES:
+        raise ValueError("memory/HANDOFF.md must contain text and fit within 512 KiB")
+    data.decode("utf-8")  # never silently save an unsearchable binary note
+    kept = snapshots(root)
+    stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    number = 0
+    if kept:
+        with project_files.open_regular(root, os.path.join(HISTORY, kept[-1]), "rb") as handle:
+            if handle.read(MAX_FILE_BYTES + 1) == data:
+                return kept[-1], False
+        previous = _SNAPSHOT.fullmatch(kept[-1])
+        if previous.group(1) > stamp:
+            raise ValueError("the newest handoff is in the future. Check the system clock")
+        if previous.group(1) == stamp:
+            number = int(previous.group(2) or 0) + 1
+    while number < 1000000:
+        suffix = "_%06d" % number if number else ""
+        name = "handoff-%s%s.md" % (stamp, suffix)
+        try:
+            with project_files.open_regular(root, os.path.join(HISTORY, name), "xb") as handle:
+                handle.write(data)
+            break
+        except FileExistsError:
+            number += 1  # a concurrent save won this name
+    else:
+        raise ValueError("too many handoffs in one second")
+    for old in snapshots(root)[:-keep_count(config)]:
+        with project_files.location(root, os.path.join(HISTORY, old)) as (leaf, opts):
+            try:
+                os.unlink(leaf, **opts)
+            except FileNotFoundError:
+                pass  # another writer already applied the retention limit
+    return name, True
 
 
 def archive_handoff(root: str, now: Optional[datetime.datetime] = None) -> Optional[str]:
     """Keep a copy of the handoff when it changed. Returns the new file's name, or None. Never raises."""
     try:
-        config = _config(root)
-        source = project_files.checked(root, HANDOFF)
-        if config is None or not os.path.isfile(source) or os.path.getsize(source) > MAX_FILE_BYTES:
-            return None
-        with project_files.open_regular(root, HANDOFF, "rb") as handle:
-            data = handle.read()
-        if not data.strip():
-            return None
-        kept = snapshots(root)
-        folder = os.path.join(root, HISTORY)
-        if kept:
-            with project_files.open_regular(root, os.path.join(HISTORY, kept[-1]), "rb") as handle:
-                if handle.read() == data:
-                    return None
-        now = now or datetime.datetime.now(datetime.timezone.utc)
-        name = "handoff-%s.md" % now.strftime("%Y%m%dT%H%M%SZ")
-        with project_files.open_regular(root, os.path.join(HISTORY, name), "wb") as handle:
-            handle.write(data)
-        for old in snapshots(root)[:-keep_count(config)]:
-            with project_files.location(root, os.path.join(HISTORY, old)) as (leaf, opts):
-                os.unlink(leaf, **opts)
-        return name
+        name, created = save_handoff(root, now)
+        return name if created else None
     except Exception:  # history must never break session start
         return None
 
@@ -113,7 +138,10 @@ def _files(root: str) -> Iterator[str]:
         if os.path.isfile(os.path.join(root, relative)):
             yield relative
     for source in SOURCES:
-        base = os.path.join(root, source)
+        try:
+            base = project_files.checked(root, source, directory=True)
+        except (ValueError, OSError):
+            continue
         for folder, dirs, names in os.walk(base):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for name in sorted(names):
@@ -156,8 +184,8 @@ def passages(root: str) -> List[Tuple[str, int, str]]:
 
 def words(query: str) -> List[str]:
     seen = []  # type: List[str]
-    for word in _WORD.findall(query.lower()):
-        if len(word) > 1 and word not in seen:
+    for word in _WORD.findall(unicodedata.normalize("NFC", query).casefold()):
+        if (len(word) > 1 or not word.isascii()) and word not in seen:
             seen.append(word)
     return seen
 
@@ -180,7 +208,7 @@ def _fts(rows: Sequence[Tuple[str, int, str]], terms: Sequence[str], limit: int)
 def _fallback(rows: Sequence[Tuple[str, int, str]], terms: Sequence[str], limit: int) -> List[Tuple[str, int, str]]:
     scored = []
     for file, line, text in rows:
-        lowered = text.lower()
+        lowered = unicodedata.normalize("NFC", text).casefold()
         distinct = sum(1 for term in terms if term in lowered)
         if distinct:
             scored.append((-distinct, -sum(lowered.count(term) for term in terms), file, line, text))
@@ -196,7 +224,10 @@ def search(root: str, query: str, limit: int = 5, use_fts: bool = True) -> List[
         return []
     if use_fts:
         try:
-            return _fts(rows, terms, limit)
+            hits = _fts(rows, terms, limit)
+            if hits or all(term.isascii() for term in terms):
+                return hits
+            # SQLite's default tokenizer groups words in scripts without spaces.
         except sqlite3.Error:
             pass
     return _fallback(rows, terms, limit)

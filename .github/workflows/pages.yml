@@ -42,46 +42,29 @@ jobs:
       # Jekyll's GitHub metadata plugin reads the Pages site URL for baseurl.
       pages: read
     outputs:
-      deploy: ${{ steps.plan.outputs.deploy }}
+      deploy: ${{ steps.upload.outcome == 'success' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Decide what to do
-        id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          PRIVATE: ${{ github.event.repository.private }}
-        run: |
-          present=false
-          deploy=false
-          if [ -f site/_config.yml ]; then
-            present=true
-            if [ "$EVENT" != "pull_request" ] && [ "$PRIVATE" != "true" ]; then
-              deploy=true
-            fi
-          else
-            echo "::notice::site/_config.yml is not in this branch yet; nothing to build."
-          fi
-          if [ "$present" = "true" ] && [ "$PRIVATE" = "true" ]; then
-            echo "::notice::Building only: this repository is private and a Pages site would be public."
-          fi
-          {
-            echo "present=$present"
-            echo "deploy=$deploy"
-          } >> "$GITHUB_OUTPUT"
+      - name: Require current generated pages
+        run: python3 tools/repo/site/build.py --check
 
       - name: Build with Jekyll
-        if: steps.plan.outputs.present == 'true'
         uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
         with:
           source: ./site
           destination: ./_site
 
       - name: Upload the site artifact
-        if: steps.plan.outputs.deploy == 'true'
+        id: upload
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.event.repository.visibility == 'public' &&
+          github.ref_type == 'branch' &&
+          github.ref_name == github.event.repository.default_branch
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ./_site

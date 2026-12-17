@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Before you paste anything, remove private details: names, email
-        addresses, home-directory paths, keys and tokens.
+        Use a throwaway project and sample answers. Keep your team card, profile,
+        private notes, API keys, paths and contact details out of public issues.
 
         Found a security problem? Don't open an issue. Report it privately as `SECURITY.md` describes.
 
@@ -50,8 +50,8 @@ body:
   - type: textarea
     id: output
     attributes:
-      label: Output
-      description: The full output of the failing command, or the log lines around the problem.
+      label: Redacted error
+      description: Paste only the failing check name and relevant error line. Remove personal data and secrets.
       render: text
 
   - type: dropdown
@@ -65,6 +65,8 @@ body:
         - GitHub Copilot
         - Cursor
         - Gemini CLI
+        - Hermes Agent
+        - Flat prompt
         - No harness (command line only)
         - Another harness
 

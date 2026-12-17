@@ -1,13 +1,8 @@
 # Repository settings to apply by hand
 
-Workflows and agent sessions can't change repository settings, so the owner applies these in the GitHub web UI. Setting names below are the ones GitHub's documentation used in November 2026.
-
-They apply to two repositories:
-
-- **The private staging repository**, now.
-- **The public repository** that later starts from a squashed, leak-checked tree.
-
-Some features exist only on public repositories, so each section says where it applies.
+Use this checklist to review a public repository or a private staging copy.
+These are recommended settings. Inspect the live repository before assuming
+that a rule, environment restriction or reporting form is enabled.
 
 ## Checklist
 
@@ -25,7 +20,7 @@ Some features exist only on public repositories, so each section says where it a
 | [Secrets and variables](#7-secrets-and-variables) | As needed | As needed |
 | [Pages](#8-pages) | Leave off | Source: GitHub Actions |
 | [Labels](#9-labels) | Yes | Yes |
-| [Scorecard triggers](#10-openssf-scorecard) | Dispatch only | Uncomment the triggers |
+| [Scorecard triggers](#10-openssf-scorecard) | Job skipped | Weekly, branch rule changes and manual runs |
 
 ## 1. Branch ruleset on `main`
 
@@ -64,15 +59,15 @@ Turn on **Require branches to be up to date before merging**. Then add these che
 
 | Check name | Workflow | What it covers |
 | --- | --- | --- |
-| `CI result` | `ci.yml` | Fails if any CI job fails: tests on Linux and macOS with Python 3.9 and 3.12, each tool's check, the leak gate, gitleaks and actionlint |
-| `Leak gate` | `ci.yml` | The leak gate over every tracked file outside `fixtures/`, and its benchmark |
+| `CI result` | `ci.yml` | Requires all jobs to pass, including Linux and macOS tests with Python 3.9, 3.12 and 3.15, Windows install checks, generated files, both leak scans and actionlint |
+| `Leak gate` | `ci.yml` | Scans tracked public files, skips only reviewed synthetic fixture hashes and runs the benchmark |
 | `Plugin validate` | `validate.yml` | `claude plugin validate --strict` on every plugin and the marketplace |
 
 Notes on the checks:
 
 - The check picker lists a name only after that check has run in the repository recently, so open one pull request before you add them.
 - Both workflows run on every pull request, with no path filters. That matters: a required check from a workflow skipped by a path or branch filter stays **Pending** and blocks the merge.
-- A job that skips itself (for example, a tool that hasn't landed yet) reports success.
+- The `CI result` check treats a skipped dependency as a failure.
 
 **Code scanning results** (public repository only)
 
@@ -158,7 +153,9 @@ On Free, Pro and Team plans, artifact attestations need a public repository. So 
 
 While the staging repository is private, the leak gate and gitleaks in `ci.yml` are the secret controls. CodeQL and Scorecard skip themselves or wait for a manual run.
 
-`fixtures/leak-corpus/planted/` holds fake secrets on purpose, so the leak gate can prove it catches them. If push protection or secret scanning flags one, bypass or close it as "used in tests". Keep planted values plainly fake.
+`fixtures/leak-corpus/planted/` contains synthetic samples. Review any alert
+privately before classifying it. A path under `fixtures/` alone does not make
+a value safe. CI checks approved fixture digests before granting an exception.
 
 ## 6. Actions settings
 
@@ -193,12 +190,15 @@ Set only what you use. Model identifiers live in variables, never in files.
 
 | Name | Kind | Used by | Purpose |
 | --- | --- | --- | --- |
-| `LEAKGATE_DENYLIST` | Secret | `ci.yml` (Leak gate) | Optional extra private terms, one per line, so they never sit in the repository |
 | `GITLEAKS_LICENSE` | Secret | `ci.yml` (gitleaks) | Only if an organization owns the repository. The key is free from gitleaks.io |
 | `CODE_SCANNING_ON_PRIVATE` | Variable | `codeql.yml` | `true` only on a private repository that has GitHub Code Security |
-| `ANTHROPIC_API_KEY` | Secret | `evals.yml` | Eval runs. It's absent on forks, so evals skip there |
+| `EVAL_ANTHROPIC_API_KEY` | Environment secret | `evals.yml` | Only in the `plugin-evaluations` environment. A run without this secret records a skip. |
 | `EVAL_MODEL`, `EVAL_JUDGE_MODEL` | Variables | `evals.yml` | The pinned eval and judge models. Both are required when the API key is set |
-| `EVAL_MAX_COST_PR`, `EVAL_MAX_COST_FULL` | Variables | `evals.yml` | USD ceilings per plugin: pull requests (default 2) and full runs (default 20) |
+| `EVAL_MAX_COST_FULL` | Variable | `evals.yml` | USD ceiling per plugin, default 20. A run may evaluate multiple plugins. |
+
+Restrict the `plugin-evaluations` environment to the reviewed default branch
+before adding the key. Start evals manually from that branch. Pull requests
+run local tests and plugin validation without model credentials.
 
 ## 8. Pages
 
@@ -207,7 +207,7 @@ Set only what you use. Model identifiers live in variables, never in files.
 **Public repository:**
 
 - **Settings → Pages → Build and deployment → Source: GitHub Actions.** Publishing from a branch can serve only `/` or `/docs`, so it can't serve `site/`.
-- `pages.yml` builds `site/` with `actions/jekyll-build-pages`, the same Jekyll and plugin set Pages uses, and deploys from `main`.
+- `pages.yml` checks generated files and builds `site/` with `actions/jekyll-build-pages`. Only pushes to the public default branch (`main`) and manual runs on that branch can upload and deploy a site artifact.
 - **Settings → Environments → `github-pages` → Deployment branches and tags:** Selected branches and tags → `main`.
 
 ## 9. Labels
@@ -218,12 +218,10 @@ Create `skill` and `harness`. The issue forms apply them, and GitHub skips a lab
 
 ## 10. OpenSSF Scorecard
 
-`scorecard.yml` runs weekly, on pushes to `main` and when branch rules change. On a private copy it skips itself: Scorecard runs on private repositories only with GitHub Advanced Security, and publishing needs a public repository.
-
-On the public repository:
-
-1. Uncomment the `branch_protection_rule`, `schedule` and `push` triggers.
-2. Add the badge to `README.md` once results are published.
+`scorecard.yml` runs weekly, when branch protection rules change and on
+manual dispatch. It skips private copies. Push events are excluded because
+their payloads can contain contributor addresses. Inspect the published
+results or the SARIF artifact before reporting a score.
 
 ## If an organization takes over the repository
 

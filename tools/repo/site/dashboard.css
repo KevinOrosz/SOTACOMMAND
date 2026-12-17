@@ -9,20 +9,20 @@
 
 :root {
   color-scheme: light dark;
-  --page: #f9f9f7;
-  --surface: #fcfcfb;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --hairline: #e1e0d9;
+  --page: #f6f0e4;
+  --surface: #fffaf1;
+  --ink: #11110f;
+  --ink-2: #625849;
+  --hairline: #d5cbbb;
   --border: rgba(11, 11, 11, 0.12);
-  --link: #1c5cab;
-  --focus: #2a78d6;
-  --code: #f0efec;
-  --score: #2a78d6;
-  --score-track: #cde2fb;
-  --delta-up: #2a78d6;
+  --link: #a82d18;
+  --focus: #bc341c;
+  --code: #ede4d5;
+  --score: #bc341c;
+  --score-track: #ecd0c2;
+  --delta-up: #bc341c;
   --delta-down: #e34948;
-  --delta-track: #f0efec;
+  --delta-track: #ede4d5;
   --axis: #898781;
   --good: #0ca30c;
   --warning: #fab219;
@@ -34,20 +34,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --ink: #f0efec;
-    --ink-2: #c3c2b7;
-    --hairline: #2c2c2a;
+    --page: #151512;
+    --surface: #211f1b;
+    --ink: #ede4d5;
+    --ink-2: #c5baab;
+    --hairline: #413a32;
     --border: rgba(255, 255, 255, 0.12);
-    --link: #86b6ef;
-    --focus: #86b6ef;
+    --link: #ff9278;
+    --focus: #ff9278;
     --code: #262624;
-    --score: #3987e5;
-    --score-track: #0d366b;
-    --delta-up: #3987e5;
+    --score: #ff8b70;
+    --score-track: #482b20;
+    --delta-up: #ff8b70;
     --delta-down: #e66767;
-    --delta-track: #2c2c2a;
+    --delta-track: #413a32;
     --alert-wash: rgba(230, 103, 103, 0.13);
     --sample-wash: rgba(250, 178, 25, 0.13);
   }
@@ -68,7 +68,7 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--ink);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 16px/1.5 Arial, Helvetica, sans-serif;
 }
 
 a {
@@ -162,9 +162,14 @@ pre code {
   margin: 0 0.375rem;
 }
 
+h1, h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+}
+
 h1 {
   margin: 0;
-  font-size: 2rem;
+  font-size: clamp(2rem, 5vw, 3.75rem);
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
@@ -398,7 +403,7 @@ tr.is-regression > :first-child {
 
 .status-below .status-icon {
   background: var(--warning);
-  color: #0b0b0b;
+  color: #11110f;
 }
 
 .status-regression .status-icon {

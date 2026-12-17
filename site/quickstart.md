@@ -1,7 +1,7 @@
 ---
 title: Quickstart
 nav_order: 2
-description: "From clone to first task in five minutes: type WIZARD in any agent tool, or run the installer yourself."
+description: "Run the offline demo, preview a project install and verify the team card."
 ---
 
 # Quickstart
@@ -15,11 +15,19 @@ git clone https://github.com/KevinOrosz/SOTACOMMAND.git SOTACOMMAND
 cd SOTACOMMAND
 ```
 
-You need Python 3.9 or later and nothing else. Check with `python3 tools/wizard/wizard.py doctor`.
+Use Python 3.9 or later. Run `python3 tools/wizard/wizard.py doctor` for a machine check. To try a disposable team before installing, run the offline demo.
+
+```bash
+python3 tools/wizard/wizard.py demo
+```
+
+It tests the role policy on two sample events and recovers a workshop booking. Look for `wizard: ready (demo project removed)`.
+
+<div id="setup-planner" hidden></div>
 
 ## 2. Install into your project
 
-Pick the line for your agent tool. Add `--dry-run` first to preview; the installer never overwrites a file.
+The examples use an existing `~/my-project` folder. Add `--create` for a new project. Preview your chosen line with `--dry-run` first.
 
 ```bash
 python3 tools/wizard/wizard.py install --target ~/my-project --harness claude    # Claude Code
@@ -36,7 +44,7 @@ For Claude Code, also run the two `claude plugin ...` commands the installer pri
 python3 tools/wizard/wizard.py interview --target ~/my-project
 ```
 
-About ten plain questions. It writes `TEAM.md`, your team card with the exact words to say to each helper, and `profile/owner.md`, the rules every helper reads and none can change.
+About ten plain questions. It writes `TEAM.md`, your team card with the exact words to say to each helper, and `profile/owner.md`, the rules you set. Keep the profile and team card private.
 
 ## 4. Check it
 
@@ -48,6 +56,6 @@ You want `wizard: ready`.
 
 ## 5. Give it a task
 
-Open your project in your agent tool and say a line from your `TEAM.md`, or something like *"Add a dark-mode toggle to the settings page."* The orchestrator routes it to the builder, which works in its own git worktree and hands back the change with its test output. Try *"Run the owner-auditor for this week"* to see where your time went.
+Open your project in your agent tool and say a line from your `TEAM.md`, or something like *"Add a dark-mode toggle to the settings page."* Ask the builder to use a separate worktree and show its test output. Check permissions in your host. Try *"Run the owner-auditor for this week"* to see where your time went.
 
-Using another tool? See [Harnesses](harnesses.md). For memory that lasts months, pair it with [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN).
+Using another tool? See [Harnesses](harnesses.md). For reviewed notes, pair it with [SOTASECONDBRAIN](https://github.com/KevinOrosz/SOTASECONDBRAIN).

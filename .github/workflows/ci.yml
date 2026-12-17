@@ -1,16 +1,13 @@
 # CI for every pull request and every push to main.
 #
-# - test: byte-compile and unit tests on Linux and macOS, with the oldest and
-#   newest supported Python, then each tool's own drift or lint check.
+# - test: byte-compile and unit tests on Linux and macOS, including the
+#   legacy Python floor, then each tool's own drift or lint check.
 # - windows: what a Windows user runs (the wizard, the AGENTS.md install and
-#   the session-open report), on Windows with the newest supported Python.
+#   the session-open report), on Windows with Python 3.12.
 # - leak-gate: the leak gate over every tracked file, plus its benchmark.
 # - secrets: gitleaks over the commits in the change.
 # - actionlint: lints these workflow files, shell scripts included.
 # - ci-result: one summary check for branch rules (see .github/rulesets.md).
-#
-# Each tool check runs only once its script is in the branch, so a pull
-# request can go green before the tool it depends on has landed.
 name: CI
 
 on:
@@ -39,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.12"]
+        python: ["3.9", "3.12", "3.15"]
         include:
           # Python 3.9 is past end of life and has no build for Ubuntu 26.04,
           # so this cell stays on 24.04 when ubuntu-latest moves on.
@@ -59,18 +56,10 @@ jobs:
 
       - name: Byte-compile every tool (syntax check)
         run: |
-          set --
           for dir in tools adapters engine tests .github/scripts; do
-            if [ -d "$dir" ]; then
-              set -- "$@" "$dir"
-            fi
+            test -d "$dir" || { echo "::error::Missing required directory $dir"; exit 1; }
+            python -m compileall -q "$dir"
           done
-          if [ "$#" -eq 0 ]; then
-            echo "::notice::No Python source folders yet; nothing to compile."
-            exit 0
-          fi
-          echo "Compiling: $*"
-          python -m compileall -q "$@"
 
       - name: Check that every test folder is a package
         shell: python
@@ -80,6 +69,9 @@ jobs:
           import sys
 
           root = pathlib.Path("tests")
+          for suite in ("engine", "extract", "leakgate", "site", "skills", "wizard"):
+              if not any((root / suite).rglob("test*.py")):
+                  sys.exit(f"::error::Missing test suite: {suite}")
           missing = set()
           for test_file in root.rglob("test*.py"):
               folder = test_file.parent
@@ -94,12 +86,10 @@ jobs:
           sys.exit(1 if missing else 0)
 
       - name: Unit tests
-        run: |
-          if ! python -c 'import pathlib, sys; sys.exit(0 if any(pathlib.Path("tests").rglob("test*.py")) else 1)'; then
-            echo "::notice::No test files under tests/ yet; nothing to run."
-            exit 0
-          fi
-          python -m unittest discover -s tests -t .
+        run: python -m unittest discover -s tests -t .
+
+      - name: Run the offline team demo
+        run: python tools/wizard/wizard.py demo
 
       - name: Exercise reviewed close checks in a local, unprivileged container
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
@@ -107,41 +97,14 @@ jobs:
 
       - name: Skills lint and registry drift
         run: |
-          tool=tools/repo/skills/skills.py
-          if [ ! -f "$tool" ]; then
-            echo "::notice::$tool is not in this branch yet; skipping skills lint and the registry check."
-            exit 0
-          fi
-          set --
-          for dir in engine packs labs; do
-            if [ -d "$dir" ]; then
-              set -- "$@" "$dir"
-            fi
-          done
-          if [ "$#" -gt 0 ]; then
-            python "$tool" lint "$@"
-          else
-            echo "::notice::No packs/ or labs/ folder yet; skipping skills lint."
-          fi
-          python "$tool" registry --check
+          python tools/repo/skills/skills.py lint engine packs labs
+          python tools/repo/skills/skills.py registry --check
 
       - name: Adapter outputs match their generators
-        run: |
-          tool=adapters/generate.py
-          if [ ! -f "$tool" ]; then
-            echo "::notice::$tool is not in this branch yet; skipping the adapter drift check."
-            exit 0
-          fi
-          python "$tool" --check
+        run: python adapters/generate.py --check
 
       - name: Site outputs match their sources
-        run: |
-          tool=tools/repo/site/build.py
-          if [ ! -f "$tool" ]; then
-            echo "::notice::$tool is not in this branch yet; skipping the site drift check."
-            exit 0
-          fi
-          python "$tool" --check
+        run: python tools/repo/site/build.py --check
 
   windows:
     name: Windows (wizard and installers)
@@ -197,14 +160,9 @@ jobs:
 
       - name: Benchmark the gate (planted leaks caught, clean text blocked)
         run: |
-          gate=tools/repo/leakgate/leakgate.py
-          if [ ! -f "$gate" ]; then
-            echo "::notice::$gate is not in this branch yet; skipping the benchmark."
-            exit 0
-          fi
           report="$RUNNER_TEMP/leakgate-bench.txt"
           status=0
-          python "$gate" bench > "$report" 2>&1 || status=$?
+          python tools/repo/leakgate/leakgate.py bench > "$report" 2>&1 || status=$?
           cat "$report"
           recall="$(grep -o -E 'recall *= *[0-9]+ */ *[0-9]+' "$report" | tail -n 1 | tr -d ' ' || true)"
           false_blocks="$(grep -o -E 'false_blocks *= *[0-9]+' "$report" | tail -n 1 | tr -d ' ' || true)"
@@ -244,14 +202,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Use the repository's gitleaks config when present
+      - name: Require the repository's gitleaks config
         run: |
-          if [ -f .gitleaks.toml ]; then
-            echo "GITLEAKS_CONFIG=.gitleaks.toml" >> "$GITHUB_ENV"
-            echo "Using .gitleaks.toml."
-          else
-            echo "::notice::No .gitleaks.toml yet; gitleaks runs with its default rules."
-          fi
+          test -s .gitleaks.toml
+          echo "GITLEAKS_CONFIG=.gitleaks.toml" >> "$GITHUB_ENV"
 
       - name: Include private historical fixture exceptions
         if: github.event.repository.private
@@ -314,7 +268,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null; then
-            echo "::error::At least one CI job failed or was cancelled; see the list above."
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::Every required CI job must finish successfully. See results above."
             exit 1
           fi

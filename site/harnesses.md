@@ -20,6 +20,8 @@ The roles, skills and rules are written once, as plain files. Thin adapters give
 
 ## Claude Code
 
+These examples use an existing project folder. Add `--create` for a new folder and `--dry-run` to preview the install. Check host permissions before your first task.
+
 ### Install from the marketplace
 
 Add this repository as a plugin marketplace, then install the plugins you want:
@@ -79,7 +81,7 @@ It copies each skill folder (copies, not symlinks, so it also works on Windows) 
 
 ## GitHub Copilot
 
-Copilot reads custom agent profiles from `.github/agents/` in your repository. The engine generates one profile per role, `.github/agents/<role>.agent.md`, with the role's description and tool list, so the same boundaries apply in Copilot. Install them with `python3 tools/wizard/wizard.py install --target ~/my-project --harness copilot`. Copilot doesn't enforce write scopes or worktrees, so each profile states those limits as rules.
+Copilot reads custom agent profiles from `.github/agents/` in your repository. The engine generates one profile per role, `.github/agents/<role>.agent.md`, with the role's description and tool list, so you can inspect the requested permissions in Copilot. Install them with `python3 tools/wizard/wizard.py install --target ~/my-project --harness copilot`. Copilot doesn't enforce write scopes or worktrees, so each profile states those limits as rules.
 
 ## Cursor
 
